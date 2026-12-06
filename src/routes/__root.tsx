@@ -81,21 +81,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { title: "ADAMU KTG Multimedia Creative Studio" },
+      { name: "description", content: "Media Room: flyers, audiograms, lyric videos, banners, video editing and headline tickers — all in your browser." },
+      { name: "author", content: "ADAMU KTG Multimedia" },
+      { property: "og:title", content: "ADAMU KTG Multimedia Creative Studio" },
+      { property: "og:description", content: "Create • Produce • Inspire — the ADAMU KTG Media Room." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
-    ],
+          ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:ital,wght@0,600;0,800;0,900;1,800&display=swap" },
     ],
   }),
   shellComponent: RootShell,
@@ -124,7 +126,22 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <div className="min-h-screen bg-background">
+        <header className="bg-brand text-primary-foreground shadow-md">
+          <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+            <Link to="/" className="flex min-w-0 items-center gap-3">
+              <img src="/brand/adamu-ktg-logo.png" alt="ADAMU KTG Multimedia logo" width={44} height={44} className="size-11 shrink-0 rounded-full bg-card" />
+              <span className="min-w-0">
+                <span className="block truncate font-display text-base font-black tracking-wide sm:text-lg">ADAMU KTG MULTIMEDIA</span>
+                <span className="block truncate text-xs opacity-80">Creative Studio · Media Room</span>
+              </span>
+            </Link>
+          </div>
+          <div className="h-1 bg-primary" />
+        </header>
+        <Outlet />
+        <footer className="py-6 text-center text-xs text-muted-foreground">© ADAMU KTG Multimedia — Your Creative Partner. Everything renders privately in your browser.</footer>
+      </div>
     </QueryClientProvider>
   );
 }

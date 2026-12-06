@@ -10,33 +10,115 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ToolsAudiogramRouteImport } from './routes/tools/audiogram'
+import { Route as ToolsBannerRouteImport } from './routes/tools/banner'
+import { Route as ToolsEditorRouteImport } from './routes/tools/editor'
+import { Route as ToolsFlyerRouteImport } from './routes/tools/flyer'
+import { Route as ToolsLyricsRouteImport } from './routes/tools/lyrics'
+import { Route as ToolsTickerRouteImport } from './routes/tools/ticker'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ToolsAudiogramRoute = ToolsAudiogramRouteImport.update({
+  id: '/tools/audiogram',
+  path: '/tools/audiogram',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsBannerRoute = ToolsBannerRouteImport.update({
+  id: '/tools/banner',
+  path: '/tools/banner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsEditorRoute = ToolsEditorRouteImport.update({
+  id: '/tools/editor',
+  path: '/tools/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsFlyerRoute = ToolsFlyerRouteImport.update({
+  id: '/tools/flyer',
+  path: '/tools/flyer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsLyricsRoute = ToolsLyricsRouteImport.update({
+  id: '/tools/lyrics',
+  path: '/tools/lyrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsTickerRoute = ToolsTickerRouteImport.update({
+  id: '/tools/ticker',
+  path: '/tools/ticker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/tools/audiogram': typeof ToolsAudiogramRoute
+  '/tools/banner': typeof ToolsBannerRoute
+  '/tools/editor': typeof ToolsEditorRoute
+  '/tools/flyer': typeof ToolsFlyerRoute
+  '/tools/lyrics': typeof ToolsLyricsRoute
+  '/tools/ticker': typeof ToolsTickerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/tools/audiogram': typeof ToolsAudiogramRoute
+  '/tools/banner': typeof ToolsBannerRoute
+  '/tools/editor': typeof ToolsEditorRoute
+  '/tools/flyer': typeof ToolsFlyerRoute
+  '/tools/lyrics': typeof ToolsLyricsRoute
+  '/tools/ticker': typeof ToolsTickerRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/tools/audiogram': typeof ToolsAudiogramRoute
+  '/tools/banner': typeof ToolsBannerRoute
+  '/tools/editor': typeof ToolsEditorRoute
+  '/tools/flyer': typeof ToolsFlyerRoute
+  '/tools/lyrics': typeof ToolsLyricsRoute
+  '/tools/ticker': typeof ToolsTickerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/tools/audiogram'
+    | '/tools/banner'
+    | '/tools/editor'
+    | '/tools/flyer'
+    | '/tools/lyrics'
+    | '/tools/ticker'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/tools/audiogram'
+    | '/tools/banner'
+    | '/tools/editor'
+    | '/tools/flyer'
+    | '/tools/lyrics'
+    | '/tools/ticker'
+  id:
+    | '__root__'
+    | '/'
+    | '/tools/audiogram'
+    | '/tools/banner'
+    | '/tools/editor'
+    | '/tools/flyer'
+    | '/tools/lyrics'
+    | '/tools/ticker'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ToolsAudiogramRoute: typeof ToolsAudiogramRoute
+  ToolsBannerRoute: typeof ToolsBannerRoute
+  ToolsEditorRoute: typeof ToolsEditorRoute
+  ToolsFlyerRoute: typeof ToolsFlyerRoute
+  ToolsLyricsRoute: typeof ToolsLyricsRoute
+  ToolsTickerRoute: typeof ToolsTickerRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +130,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tools/audiogram': {
+      id: '/tools/audiogram'
+      path: '/tools/audiogram'
+      fullPath: '/tools/audiogram'
+      preLoaderRoute: typeof ToolsAudiogramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/banner': {
+      id: '/tools/banner'
+      path: '/tools/banner'
+      fullPath: '/tools/banner'
+      preLoaderRoute: typeof ToolsBannerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/editor': {
+      id: '/tools/editor'
+      path: '/tools/editor'
+      fullPath: '/tools/editor'
+      preLoaderRoute: typeof ToolsEditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/flyer': {
+      id: '/tools/flyer'
+      path: '/tools/flyer'
+      fullPath: '/tools/flyer'
+      preLoaderRoute: typeof ToolsFlyerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/lyrics': {
+      id: '/tools/lyrics'
+      path: '/tools/lyrics'
+      fullPath: '/tools/lyrics'
+      preLoaderRoute: typeof ToolsLyricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/ticker': {
+      id: '/tools/ticker'
+      path: '/tools/ticker'
+      fullPath: '/tools/ticker'
+      preLoaderRoute: typeof ToolsTickerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ToolsAudiogramRoute: ToolsAudiogramRoute,
+  ToolsBannerRoute: ToolsBannerRoute,
+  ToolsEditorRoute: ToolsEditorRoute,
+  ToolsFlyerRoute: ToolsFlyerRoute,
+  ToolsLyricsRoute: ToolsLyricsRoute,
+  ToolsTickerRoute: ToolsTickerRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

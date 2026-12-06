@@ -1,0 +1,198 @@
+import { useEffect, useRef, useState } from "react";
+import { Film, Hand, Pause, Play, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BRAND, FONT, clamp01, drawImageBox, easeOut, fmtTime, slug, wrapLines } from "@/lib/media/brand";
+import { activeLine, parseLyrics, toLrc, type LyricLine } from "@/lib/media/lyrics";
+import { makeMediaEl, recordCanvas } from "@/lib/media/recorder";
+import { CanvasStage, ColorIn, ExportStatus, Field, FilePick, Range, Section, Select, TextIn, ToolShell, inputCls, useExport, useImage, useObjectUrl } from "./ui";
+import { useBrandReady } from "./useBrandReady";
+import { usePreviewAudio } from "./usePreviewAudio";
+
+type Fmt = "landscape" | "story" | "square";
+const FMT: Record<Fmt, [number, number, string]> = { landscape: [1280, 720, "Landscape 16:9"], story: [1080, 1920, "Story 9:16"], square: [1080, 1080, "Square 1:1"] };
+type Anim = "fade" | "slide" | "karaoke" | "zoom";
+
+const SAMPLE = "[00:00.50] Create, produce, inspire\n[00:04.00] Every beat tells our story\n[00:08.00] From Kano to the world\n[00:12.00] This is ADAMU KTG";
+
+export function LyricsTool() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { logo, fontsTick } = useBrandReady();
+  const [audio, setAudio] = useState<File | null>(null);
+  const audioUrl = useObjectUrl(audio);
+  const [bgFile, setBgFile] = useState<File | null>(null);
+  const bgImg = useImage(useObjectUrl(bgFile));
+  const [text, setText] = useState(SAMPLE);
+  const [lines, setLines] = useState<LyricLine[]>(() => parseLyrics(SAMPLE));
+  const [title, setTitle] = useState("Song Title — Artist");
+  const [fmt, setFmt] = useState<Fmt>("landscape");
+  const [anim, setAnim] = useState<Anim>("karaoke");
+  const [hl, setHl] = useState<string>(BRAND.red);
+  const [bg, setBg] = useState<string>(BRAND.navy);
+  const [size, setSize] = useState(64);
+  const [start, setStart] = useState(0);
+  const [length, setLength] = useState(20);
+  const [tapIdx, setTapIdx] = useState<number | null>(null);
+  const pa = usePreviewAudio(audioUrl, start, length);
+  const ex = useExport();
+  const [W, H] = FMT[fmt];
+  const maxLen = pa.duration ? Math.max(1, pa.duration - start) : 60;
+  const segLen = Math.min(length, maxLen);
+
+  useEffect(() => { setLines(parseLyrics(text)); }, [text]);
+
+  const st = useRef({ lines, title, anim, hl, bg, size, bgImg, logo, W, H, start });
+  st.current = { lines, title, anim, hl, bg, size, bgImg, logo, W, H, start };
+
+  function draw(ctx: CanvasRenderingContext2D, rel: number) {
+    const s = st.current; const { W, H } = s; const u = Math.min(W, H) / 720;
+    const t = rel + s.start;
+    ctx.fillStyle = s.bg; ctx.fillRect(0, 0, W, H);
+    if (s.bgImg) { drawImageBox(ctx, s.bgImg, s.bgImg.naturalWidth, s.bgImg.naturalHeight, 0, 0, W, H); ctx.fillStyle = "rgba(6,18,58,0.6)"; ctx.fillRect(0, 0, W, H); }
+    else {
+      const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+      g.addColorStop(0, s.bg); g.addColorStop(1, BRAND.navyDeep); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = s.hl; ctx.globalAlpha = 0.15; ctx.lineWidth = 3 * u;
+      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(W / 2, H / 2, (120 + i * 90 + (t * 30) % 90) * u, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = s.hl; ctx.fillRect(0, H - 8 * u, W, 8 * u);
+    if (s.logo) ctx.drawImage(s.logo, 24 * u, 24 * u, 80 * u, 80 * u);
+    ctx.font = `800 ${20 * u}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText(s.title, W - 30 * u, 64 * u);
+
+    const idx = activeLine(s.lines, t);
+    const cur = s.lines[idx];
+    const nextT = s.lines.slice(idx + 1).find((l) => l.time != null)?.time ?? (cur?.time ?? 0) + 4;
+    const fs = s.size * u; ctx.textAlign = "center";
+    const maxW = W - 120 * u;
+    if (cur && cur.time != null) {
+      const age = t - cur.time;
+      const k = easeOut(age / 0.45);
+      ctx.font = `900 ${fs}px ${FONT}`;
+      const ls = wrapLines(ctx, cur.text, maxW);
+      const lh = fs * 1.15;
+      let y = H / 2 - ((ls.length - 1) * lh) / 2;
+      ctx.save();
+      ctx.globalAlpha = s.anim === "karaoke" ? 1 : k;
+      if (s.anim === "slide") ctx.translate(0, (1 - k) * 60 * u);
+      if (s.anim === "zoom") { ctx.translate(W / 2, H / 2); ctx.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k); ctx.translate(-W / 2, -H / 2); }
+      const prog = clamp01(age / Math.max(0.5, (nextT - cur.time) * 0.9));
+      ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 16 * u;
+      const total = ls.reduce((a, l) => a + l.length, 0) || 1;
+      let used = 0;
+      for (const l of ls) {
+        const lw = ctx.measureText(l).width;
+        ctx.fillStyle = BRAND.white; ctx.fillText(l, W / 2, y);
+        if (s.anim === "karaoke") {
+          const lp = clamp01((prog * total - used) / l.length);
+          ctx.save(); ctx.beginPath(); ctx.rect(W / 2 - lw / 2, y - lh / 2, lw * lp, lh); ctx.clip();
+          ctx.fillStyle = s.hl; ctx.fillText(l, W / 2, y); ctx.restore();
+        }
+        used += l.length; y += lh;
+      }
+      ctx.restore();
+    }
+    const nxt = s.lines[idx + 1];
+    if (nxt) {
+      ctx.font = `700 ${fs * 0.5}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.fillText(nxt.text, W / 2, H - 90 * u);
+    }
+  }
+
+  useEffect(() => {
+    const c = canvasRef.current; if (!c) return;
+    c.width = W; c.height = H;
+    let raf = 0;
+    const loop = () => { if (ex.state.status !== "working") draw(c.getContext("2d")!, pa.time()); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [W, H, ex.state.status, fontsTick]);
+
+  async function startTapSync() {
+    if (!pa.elRef.current) return;
+    pa.stop();
+    setTapIdx(0);
+    await pa.toggle();
+  }
+  function tap() {
+    if (tapIdx == null) return;
+    const t = (pa.elRef.current?.currentTime ?? 0);
+    const next = lines.map((l, i) => (i === tapIdx ? { ...l, time: Math.round(t * 100) / 100 } : l));
+    setText(toLrc(next));
+    if (tapIdx + 1 >= lines.length) { setTapIdx(null); pa.stop(); } else setTapIdx(tapIdx + 1);
+  }
+  useEffect(() => {
+    if (tapIdx == null) return;
+    const h = (e: KeyboardEvent) => { if (e.code === "Space") { e.preventDefault(); tap(); } };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  });
+
+  const untimed = lines.filter((l) => l.time == null).length;
+
+  function exportVideo() {
+    if (!audioUrl) return;
+    pa.stop();
+    ex.run("Rendering lyrics video", async (signal, progress) => {
+      const c = canvasRef.current!;
+      const el = makeMediaEl("audio", audioUrl);
+      const r = await recordCanvas({ canvas: c, duration: segLen, signal, onProgress: progress, audio: [{ el, start, clock: true }], draw: (t) => draw(c.getContext("2d")!, t) });
+      return { blob: r.blob, filename: `${slug(title)}-lyrics.${r.mime.ext}`, info: `${W}×${H} ${r.mime.label}` };
+    });
+  }
+
+  return (
+    <ToolShell
+      title="Lyrics Video Generator"
+      subtitle="Synchronized, animated lyrics over your song"
+      controls={
+        <>
+          <Section title="Media">
+            <FilePick label="Audio file" accept="audio/*" file={audio} onFile={setAudio} />
+            <FilePick label="Background image (optional)" accept="image/*" file={bgFile} onFile={setBgFile} />
+          </Section>
+          <Section title="Lyrics & timing">
+            <Field label="Lyrics" hint="One line per lyric. Paste LRC like [00:12.50] text, or use tap-to-sync below.">
+              <textarea className={`${inputCls} font-mono text-xs`} rows={9} value={text} onChange={(e) => setText(e.target.value)} aria-label="Lyrics" />
+            </Field>
+            {tapIdx == null ? (
+              <Button variant="outline" className="w-full" disabled={!audioUrl || !lines.length} onClick={startTapSync}><Hand className="size-4" /> Tap-to-sync from clip start</Button>
+            ) : (
+              <div className="space-y-2 rounded-lg bg-muted p-3">
+                <p className="text-xs text-muted-foreground">Press the button or Space when this line starts ({tapIdx + 1}/{lines.length}):</p>
+                <p className="font-semibold text-foreground">{lines[tapIdx]?.text}</p>
+                <Button className="w-full" onClick={tap}>Line starts now</Button>
+                <Button variant="ghost" size="sm" onClick={() => { setTapIdx(null); pa.stop(); }}><RotateCcw className="size-4" /> Stop syncing</Button>
+              </div>
+            )}
+            {untimed > 0 && <p className="text-xs text-destructive">{untimed} line(s) have no time yet and won't appear.</p>}
+          </Section>
+          <Section title="Clip">
+            <Range label="Start at" value={start} onChange={setStart} min={0} max={Math.max(0, (pa.duration || 60) - 1)} step={0.5} unit="s" />
+            <Range label="Length" value={segLen} onChange={setLength} min={3} max={Math.min(600, maxLen)} step={0.5} unit="s" />
+          </Section>
+          <Section title="Style">
+            <Field label="Song label"><TextIn value={title} onChange={setTitle} aria-label="Song label" /></Field>
+            <Field label="Format"><Select label="Format" value={fmt} onChange={setFmt} options={Object.entries(FMT).map(([k, v]) => [k as Fmt, v[2]])} /></Field>
+            <Field label="Animation"><Select label="Animation" value={anim} onChange={setAnim} options={[["karaoke", "Karaoke highlight"], ["fade", "Fade in"], ["slide", "Slide up"], ["zoom", "Zoom pop"]]} /></Field>
+            <Range label="Text size" value={size} onChange={setSize} min={32} max={110} />
+            <ColorIn label="Highlight" value={hl} onChange={setHl} />
+            <ColorIn label="Background" value={bg} onChange={setBg} />
+          </Section>
+        </>
+      }
+      preview={
+        <>
+          <CanvasStage canvasRef={canvasRef} ratio={W / H} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={pa.toggle} disabled={!audioUrl || ex.state.status === "working"}>{pa.playing ? <Pause className="size-4" /> : <Play className="size-4" />} {pa.playing ? "Pause" : "Preview"}</Button>
+            <Button onClick={exportVideo} disabled={!audioUrl || ex.state.status === "working" || tapIdx != null}><Film className="size-4" /> Export video ({fmtTime(segLen)})</Button>
+          </div>
+          {!audioUrl && <p className="text-sm text-muted-foreground">Upload an audio file to preview, sync and export.</p>}
+          <ExportStatus x={ex} />
+        </>
+      }
+    />
+  );
+}

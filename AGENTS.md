@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- All media rendering runs in the browser (canvas + MediaRecorder + Web Audio, `src/lib/media/recorder.ts`); no paid APIs or servers — the project has zero budget.
+- Brand logo lives in `public/brand/` (not a Lovable CDN asset) so the app also works when deployed to Vercel (`vercel.json` builds with NITRO_PRESET=vercel).
+- No sign-in pages: the app opens straight to the Media Room dashboard.
+- Every export must be validated (`validateVideo`) before a download button appears.
