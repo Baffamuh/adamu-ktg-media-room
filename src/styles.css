@@ -77,8 +77,8 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.975 0.006 260);
+  --radius: 0.85rem;
+  --background: oklch(0.975 0.004 260);
   --foreground: oklch(0.2 0.08 265);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0.08 265);
@@ -135,4 +135,12 @@
   background-color: oklch(0.95 0 0);
   background-image: conic-gradient(oklch(0.86 0 0) 25%, transparent 0 50%, oklch(0.86 0 0) 0 75%, transparent 0);
   background-size: 20px 20px;
+}
+
+@layer base {
+  summary::-webkit-details-marker { display: none; }
+  input[type="range"] { cursor: pointer; min-height: 24px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+  }
 }

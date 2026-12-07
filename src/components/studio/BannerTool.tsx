@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { BRAND, FONT, clamp01, downloadBlob, easeOut, roundRect, slug } from "@/lib/media/brand";
 import { recordCanvas } from "@/lib/media/recorder";
 import { BgControls, paintBg, type BgMode } from "./BgMode";
-import { CanvasStage, ColorIn, ExportStatus, Field, Range, Section, Select, TextIn, ToolShell, useExport } from "./ui";
+import { CanvasStage, ColorIn, ExportStatus, Field, Range, Section, Select, TextIn, ToolShell, inputCls, useExport } from "./ui";
 import { useBrandReady } from "./useBrandReady";
 
 type Style = "strap" | "split" | "bug";
@@ -116,6 +116,7 @@ export function BannerTool() {
 
   return (
     <ToolShell
+      busy={ex.state.status === "working"}
       title="Video Banner Generator"
       subtitle="Animated lower-thirds and overlays for your videos and live streams"
       controls={
@@ -135,7 +136,8 @@ export function BannerTool() {
           <Section title="Output">
             <BgControls mode={mode} setMode={setMode} color={bgColor} setColor={setBgColor} />
             <Field label="Resolution"><Select label="Resolution" value={res} onChange={setRes} options={[["1080", "1920×1080"], ["720", "1280×720"]]} /></Field>
-            <Range label="Duration" value={duration} onChange={setDuration} min={3} max={30} step={0.5} unit="s" />
+            <Field label="Duration in seconds" hint="Set the full length you need; the banner stays on screen until the ending animation."><input type="number" className={inputCls} aria-label="Banner duration seconds" min={1} step={0.5} value={duration} onChange={e => setDuration(Math.max(1, Number(e.target.value) || 1))} /></Field>
+            <Range label="Duration" value={duration} onChange={setDuration} min={1} max={Math.max(60, duration)} step={0.5} unit="s" />
           </Section>
         </>
       }

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Download, Loader2, Upload, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Download, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { downloadBlob } from "@/lib/media/brand";
 
-export function ToolShell({ title, subtitle, controls, preview }: { title: string; subtitle: string; controls: ReactNode; preview: ReactNode }) {
+export function ToolShell({ title, subtitle, controls, preview, busy = false }: { title: string; subtitle: string; controls: ReactNode; preview: ReactNode; busy?: boolean }) {
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6">
+    <div className="mx-auto max-w-7xl px-4 py-8">
       <div className="mb-5 flex items-center gap-3">
         <Link to="/" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground hover:bg-accent" aria-label="Back to Media Room">
           <ArrowLeft className="size-4" />
@@ -18,8 +18,11 @@ export function ToolShell({ title, subtitle, controls, preview }: { title: strin
         </div>
       </div>
       <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
-        <aside className="space-y-4 rounded-xl border border-border bg-card p-4 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto">{controls}</aside>
-        <section className="min-w-0 space-y-4">{preview}</section>
+        <aside className="rounded-2xl border border-border bg-card shadow-sm lg:max-h-[calc(100vh-160px)] lg:overflow-y-auto">
+          <div className="sticky top-0 z-10 border-b border-border bg-card px-5 py-4"><p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Creative controls</p><p className="mt-1 text-xs text-muted-foreground">Open a section to fine-tune your design.</p></div>
+          <fieldset disabled={busy} className="min-w-0 space-y-4 p-5 disabled:opacity-60">{controls}</fieldset>
+        </aside>
+        <section aria-label="Preview and export" className="min-w-0 space-y-4 lg:sticky lg:top-6 lg:self-start"><div className="flex justify-between text-xs font-bold uppercase tracking-widest text-muted-foreground"><span>Live preview</span><span>Private workspace</span></div>{preview}</section>
       </div>
     </div>
   );
@@ -27,10 +30,10 @@ export function ToolShell({ title, subtitle, controls, preview }: { title: strin
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-3 border-b border-border pb-4 last:border-0 last:pb-0">
-      <h3 className="text-xs font-bold uppercase tracking-widest text-primary">{title}</h3>
-      {children}
-    </div>
+    <details open className="group border-b border-border pb-4 last:border-0 last:pb-0">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold uppercase tracking-widest text-primary">{title}<ChevronDown className="size-4 transition-transform group-open:rotate-180" /></summary>
+      <div className="mt-3 space-y-3">{children}</div>
+    </details>
   );
 }
 
@@ -91,7 +94,7 @@ export function FilePick({ label, accept, file, onFile }: { label: string; accep
         <Button type="button" variant="outline" size="sm" onClick={() => ref.current?.click()}>
           <Upload className="size-4" /> {file ? "Replace" : "Upload"}
         </Button>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{file ? file.name : "No file chosen"}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={file?.name}>{file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} MB` : "No file chosen"}</span>
         {file && (
           <button type="button" aria-label={`Remove ${label}`} className="text-muted-foreground hover:text-destructive" onClick={() => onFile(null)}>
             <X className="size-4" />
@@ -134,7 +137,9 @@ export type ExportState =
 export function useExport() {
   const [state, setState] = useState<ExportState>({ status: "idle" });
   const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
   async function run(label: string, job: (signal: AbortSignal, progress: (p: number) => void) => Promise<{ blob: Blob; filename: string; info: string }>) {
+    if (abort.current && !abort.current.signal.aborted) return;
     abort.current = new AbortController();
     setState({ status: "working", progress: 0, label });
     try {
@@ -142,7 +147,7 @@ export function useExport() {
       setState({ status: "done", ...r });
     } catch (e) {
       setState({ status: "error", message: e instanceof Error ? e.message : "Export failed" });
-    }
+    } finally { abort.current = null; }
   }
   return { state, run, cancel: () => abort.current?.abort(), reset: () => setState({ status: "idle" }) };
 }
@@ -162,7 +167,7 @@ export function ExportStatus({ x }: { x: ReturnType<typeof useExport> }) {
       {s.status === "working" && (
         <>
           <div className="flex items-center justify-between text-sm">
-            <span className="flex items-center gap-2 font-medium text-foreground"><Loader2 className="size-4 animate-spin" /> {s.label}</span>
+            <span className="flex items-center gap-2 font-medium text-foreground"><Loader2 className="size-4 animate-spin" /> {s.progress >= 0.98 ? "Checking full-length export" : s.label}</span>
             <span className="tabular-nums text-muted-foreground">{Math.round(s.progress * 100)}%</span>
           </div>
           <Progress value={s.progress * 100} />
@@ -191,7 +196,7 @@ export function ExportStatus({ x }: { x: ReturnType<typeof useExport> }) {
 
 export function CanvasStage({ canvasRef, ratio, checker }: { canvasRef: React.RefObject<HTMLCanvasElement | null>; ratio: number; checker?: boolean }) {
   return (
-    <div className={`flex items-center justify-center rounded-xl border border-border p-3 ${checker ? "bg-checker" : "bg-muted"}`}>
+    <div className={`flex items-center justify-center rounded-2xl border border-border p-4 sm:p-6 ${checker ? "bg-checker" : "bg-muted"}`}>
       <canvas ref={canvasRef} className="h-auto max-h-[70vh] w-auto max-w-full rounded-md shadow-lg" style={{ aspectRatio: String(ratio) }} />
     </div>
   );

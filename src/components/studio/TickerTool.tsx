@@ -101,7 +101,7 @@ export function TickerTool() {
     const c = canvasRef.current; if (!c) return;
     const u = Math.min(W, H) / 1080;
     const sw = stripWidth(c.getContext("2d")!);
-    setDuration(Math.min(120, Math.max(5, Math.ceil(((sw + W) / (speed * u)) * 10) / 10)));
+    setDuration(Math.max(5, Math.ceil(((sw + W) / (speed * u)) * 10) / 10));
   }
 
   function exportVideo() {
@@ -114,6 +114,7 @@ export function TickerTool() {
 
   return (
     <ToolShell
+      busy={ex.state.status === "working"}
       title="Scrolling Headline Ticker"
       subtitle="Continuous right-to-left news crawl for broadcasts and streams"
       controls={
@@ -140,7 +141,8 @@ export function TickerTool() {
           <Section title="Output">
             <BgControls mode={mode} setMode={setMode} color={bgColor} setColor={setBgColor} />
             <Field label="Resolution"><Select label="Resolution" value={res} onChange={setRes} options={Object.entries(RES).map(([k, v]) => [k as Res, v[2]])} /></Field>
-            <Range label="Duration" value={duration} onChange={setDuration} min={5} max={120} step={0.5} unit="s" />
+            <Field label="Duration in seconds" hint="No 20-second cap. Choose the complete length needed for your video."><input type="number" className={inputCls} aria-label="Ticker duration seconds" min={1} step={0.5} value={duration} onChange={e => setDuration(Math.max(1, Number(e.target.value) || 1))} /></Field>
+            <Range label="Duration" value={duration} onChange={setDuration} min={1} max={Math.max(120, duration)} step={0.5} unit="s" />
             <Button variant="outline" size="sm" onClick={fitLoop}><Repeat className="size-4" /> Fit to show every headline</Button>
           </Section>
         </>

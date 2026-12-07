@@ -18,8 +18,9 @@ export function outputSize(aspect: Aspect, srcW: number, srcH: number, short: nu
 
 /** Clamps a trim range to the source and enforces a minimum clip length. */
 export function clampTrim(start: number, end: number, duration: number, min = 0.2) {
-  const s = Math.max(0, Math.min(start, Math.max(0, duration - min)));
-  const e = Math.min(duration, Math.max(end, s + min));
+  const d = Number.isFinite(duration) ? Math.max(0, duration) : 0;
+  const s = Math.max(0, Math.min(Number.isFinite(start) ? start : 0, Math.max(0, d - min)));
+  const e = Math.min(d, Math.max(Number.isFinite(end) ? end : d, s + min));
   return { start: s, end: e, length: e - s };
 }
 

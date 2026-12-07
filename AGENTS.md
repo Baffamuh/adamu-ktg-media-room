@@ -34,3 +34,8 @@ use the editor.
 - Brand logo lives in `public/brand/` (not a Lovable CDN asset) so the app also works when deployed to Vercel (`vercel.json` builds with NITRO_PRESET=vercel).
 - No sign-in pages: the app opens straight to the Media Room dashboard.
 - Every export must be validated (`validateVideo`) before a download button appears.
+
+- Keep source duration and dimensions as editing defaults; explicit trim and resolution controls are the only way to shorten or resize a clip.
+- Share recording and length validation in `src/lib/media/recorder.ts`; always release tracks, audio contexts and media elements after success, failure or cancellation.
+- Use `src/lib/media/ticker.ts` for the editor's ticker in both preview and export so its timing spans the full clip.
+- Use `src/lib/media/export-settings.ts` for full-source segment selection and bitrate estimates; encoded exports are not byte-identical originals.

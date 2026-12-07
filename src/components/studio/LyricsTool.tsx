@@ -5,6 +5,7 @@ import { BRAND, FONT, clamp01, drawImageBox, easeOut, fmtTime, slug, wrapLines }
 import { activeLine, parseLyrics, toLrc, type LyricLine } from "@/lib/media/lyrics";
 import { makeMediaEl, recordCanvas } from "@/lib/media/recorder";
 import { CanvasStage, ColorIn, ExportStatus, Field, FilePick, Range, Section, Select, TextIn, ToolShell, inputCls, useExport, useImage, useObjectUrl } from "./ui";
+import { segmentLength } from "@/lib/media/export-settings";
 import { useBrandReady } from "./useBrandReady";
 import { usePreviewAudio } from "./usePreviewAudio";
 
@@ -30,13 +31,14 @@ export function LyricsTool() {
   const [bg, setBg] = useState<string>(BRAND.navy);
   const [size, setSize] = useState(64);
   const [start, setStart] = useState(0);
-  const [length, setLength] = useState(20);
+  const [length, setLength] = useState<number | null>(null);
   const [tapIdx, setTapIdx] = useState<number | null>(null);
-  const pa = usePreviewAudio(audioUrl, start, length);
+  const pa = usePreviewAudio(audioUrl, start, length ?? Infinity);
   const ex = useExport();
   const [W, H] = FMT[fmt];
   const maxLen = pa.duration ? Math.max(1, pa.duration - start) : 60;
-  const segLen = Math.min(length, maxLen);
+  const segLen = segmentLength(pa.duration, start, length);
+  useEffect(() => { setStart(0); setLength(null); }, [audioUrl]);
 
   useEffect(() => { setLines(parseLyrics(text)); }, [text]);
 
@@ -144,6 +146,7 @@ export function LyricsTool() {
 
   return (
     <ToolShell
+      busy={ex.state.status === "working"}
       title="Lyrics Video Generator"
       subtitle="Synchronized, animated lyrics over your song"
       controls={
@@ -169,8 +172,10 @@ export function LyricsTool() {
             {untimed > 0 && <p className="text-xs text-destructive">{untimed} line(s) have no time yet and won't appear.</p>}
           </Section>
           <Section title="Clip">
+            <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-primary" checked={length === null} onChange={e => { setStart(0); setLength(e.target.checked ? null : pa.duration); }} /> Full song</label>
+            <p className="text-xs text-muted-foreground">{length === null ? "The complete song is selected, not a short preview." : "Custom excerpt selected. Choose Full song to restore the complete file."}</p>
             <Range label="Start at" value={start} onChange={setStart} min={0} max={Math.max(0, (pa.duration || 60) - 1)} step={0.5} unit="s" />
-            <Range label="Length" value={segLen} onChange={setLength} min={3} max={Math.min(600, maxLen)} step={0.5} unit="s" />
+            <Range label="Length" value={segLen} onChange={setLength} min={Math.min(0.2, maxLen)} max={maxLen} step={0.5} unit="s" />
           </Section>
           <Section title="Style">
             <Field label="Song label"><TextIn value={title} onChange={setTitle} aria-label="Song label" /></Field>
@@ -186,10 +191,11 @@ export function LyricsTool() {
         <>
           <CanvasStage canvasRef={canvasRef} ratio={W / H} />
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={pa.toggle} disabled={!audioUrl || ex.state.status === "working"}>{pa.playing ? <Pause className="size-4" /> : <Play className="size-4" />} {pa.playing ? "Pause" : "Preview"}</Button>
-            <Button onClick={exportVideo} disabled={!audioUrl || ex.state.status === "working" || tapIdx != null}><Film className="size-4" /> Export video ({fmtTime(segLen)})</Button>
+            <Button variant="outline" onClick={pa.toggle} disabled={!audioUrl || !pa.duration || ex.state.status === "working"}>{pa.playing ? <Pause className="size-4" /> : <Play className="size-4" />} {pa.playing ? "Pause" : "Preview"}</Button>
+            <Button onClick={exportVideo} disabled={!audioUrl || !pa.duration || ex.state.status === "working" || tapIdx != null}><Film className="size-4" /> Export video ({fmtTime(segLen)})</Button>
           </div>
           {!audioUrl && <p className="text-sm text-muted-foreground">Upload an audio file to preview, sync and export.</p>}
+          {pa.error && <p role="alert" className="text-sm text-destructive">{pa.error}</p>}
           <ExportStatus x={ex} />
         </>
       }

@@ -3,6 +3,8 @@ import { Film, Pause, Play, Plus, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BRAND, FONT, cornerPos, drawImageBox, fmtTime, roundRect, slug, wrapLines, type Corner } from "@/lib/media/brand";
 import { ASPECTS, clampTrim, fadeAt, outputSize, overlayState, type Aspect, type Overlay, type TextAnim } from "@/lib/media/editor";
+import { drawTicker, type TickerSettings } from "@/lib/media/ticker";
+import { sourceBitrate } from "@/lib/media/export-settings";
 import { makeMediaEl, recordCanvas, type AudioSource } from "@/lib/media/recorder";
 import { CanvasStage, ColorIn, ExportStatus, Field, FilePick, Range, Section, Select, ToolShell, inputCls, useExport, useObjectUrl } from "./ui";
 import { useBrandReady } from "./useBrandReady";
@@ -24,8 +26,10 @@ export function EditorTool() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [trimS, setTrimS] = useState(0);
   const [trimE, setTrimE] = useState(0);
-  const [aspect, setAspect] = useState<Aspect>("16:9");
-  const [short, setShort] = useState(720);
+  const [aspect, setAspect] = useState<Aspect>("original");
+  const [short, setShort] = useState(0);
+  const [quality, setQuality] = useState<"source" | "high" | "compact">("source");
+  const [ticker, setTicker] = useState<TickerSettings>({ enabled: true, text: "", label: "HEADLINES", speed: 160, size: 44, position: "bottom", background: BRAND.navy, color: BRAND.white });
   const [fit, setFit] = useState<Fit>("cover");
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
@@ -48,20 +52,22 @@ export function EditorTool() {
   const ex = useExport();
 
   const trim = clampTrim(trimS, trimE, meta?.d ?? 0);
-  const { w: W, h: H } = outputSize(aspect, meta?.w ?? 1920, meta?.h ?? 1080, short);
+  const outputShort = short || Math.min(meta?.w ?? 1920, meta?.h ?? 1080);
+  const { w: W, h: H } = outputSize(aspect, meta?.w ?? 1920, meta?.h ?? 1080, outputShort);
 
   useEffect(() => { setMeta(null); setLoadErr(null); setPlaying(false); setNow(0); }, [url]);
 
   function onMeta() {
     const v = videoRef.current!;
     if (!v.videoWidth) { setLoadErr("This file has no video picture this browser can decode. Try MP4 (H.264) or WebM."); return; }
+    if (!Number.isFinite(v.duration) || v.duration <= 0) { setLoadErr("The video has no readable duration. Try an MP4 with complete duration information."); return; }
     setMeta({ d: v.duration, w: v.videoWidth, h: v.videoHeight });
     setTrimS(0); setTrimE(v.duration);
-    setOverlays([newOverlay(0, Math.min(v.duration, 4))]);
+    setOverlays([]);
   }
 
-  const st = useRef({ trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo });
-  st.current = { trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo };
+  const st = useRef({ trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker });
+  st.current = { trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker };
 
   function draw(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, t: number) {
     const s = st.current; const { W, H } = s; const u = Math.min(W, H) / 1080;
@@ -103,6 +109,7 @@ export function EditorTool() {
       const p = cornerPos(s.logoCorner, W, H, ls, 30 * u);
       ctx.globalAlpha = s.logoOpacity; ctx.drawImage(s.logo, p.x, p.y, ls, ls); ctx.globalAlpha = 1;
     }
+    drawTicker(ctx, W, H, t, s.ticker);
     const f = fadeAt(t, s.trim.length, s.fadeIn, s.fadeOut);
     if (f < 1) { ctx.fillStyle = `rgba(0,0,0,${1 - f})`; ctx.fillRect(0, 0, W, H); }
   }
@@ -161,7 +168,7 @@ export function EditorTool() {
       if (musicUrl) sources.push({ el: makeMediaEl("audio", musicUrl), start: musicOffset, gain: musicVol, clock: false, envelope: (t: number) => fadeAt(t, len, fadeIn, fadeOut) });
       const r = await recordCanvas({
         canvas: c, duration: len, signal, onProgress: progress, audio: sources,
-        bitrate: short >= 1080 ? 12_000_000 : 6_000_000,
+        bitrate: quality === "source" ? sourceBitrate(file?.size ?? 0, meta.d) : quality === "high" ? 20_000_000 : 6_000_000,
         draw: (t) => draw(c.getContext("2d")!, v, t),
       });
       v.removeAttribute("src"); v.load();
@@ -174,19 +181,22 @@ export function EditorTool() {
 
   return (
     <ToolShell
+      busy={busy}
       title="Mini Video Editor"
-      subtitle="Trim, crop, add text, logo, music and transitions — then export"
+      subtitle="Full-length editing · Original-size output · Built-in headline ticker"
       controls={
         <>
           <Section title="Media">
             <FilePick label="Video file" accept="video/*" file={file} onFile={setFile} />
             <FilePick label="Background music (optional)" accept="audio/*" file={music} onFile={setMusic} />
             {loadErr && <p className="text-xs text-destructive">{loadErr}</p>}
+            <p className="text-xs text-muted-foreground">Large files stay on your device. There is no upload-size or 30-second limit; available memory and browser support determine capacity.</p>
             {meta && <p className="text-xs text-muted-foreground">Source: {meta.w}×{meta.h} · {fmtTime(meta.d)}</p>}
           </Section>
           {meta && (
             <>
               <Section title="Trim">
+                <Button size="sm" variant="secondary" onClick={() => { setTrimS(0); setTrimE(dur); }}>Use full video</Button>
                 <Range label="Start" value={trim.start} onChange={setTrimS} min={0} max={dur} step={0.01} unit="s" />
                 <Range label="End" value={trim.end} onChange={setTrimE} min={0} max={dur} step={0.01} unit="s" />
                 <div className="grid grid-cols-2 gap-2">
@@ -201,7 +211,9 @@ export function EditorTool() {
               </Section>
               <Section title="Frame & crop">
                 <Field label="Aspect ratio"><Select label="Aspect ratio" value={aspect} onChange={setAspect} options={ASPECTS} /></Field>
-                <Field label="Quality"><Select label="Quality" value={String(short) as "720" | "1080" | "480"} onChange={(v) => setShort(Number(v))} options={[["480", "480p (fast)"], ["720", "720p HD"], ["1080", "1080p Full HD"]]} /></Field>
+                <Field label="Resolution"><Select label="Resolution" value={String(short)} onChange={(v) => setShort(Number(v))} options={[["0", "Keep source resolution"], ["480", "480p (smaller)"], ["720", "720p HD"], ["1080", "1080p Full HD"], ["2160", "2160p 4K (memory intensive)"]]} /></Field>
+                <Field label="Export quality"><Select label="Export quality" value={quality} onChange={setQuality} options={[["source", "Match estimated source bitrate"], ["high", "High quality · 20 Mbps"], ["compact", "Smaller file · 6 Mbps"]]} /></Field>
+                <p className="text-xs text-muted-foreground">Editing creates a new encoded file, not an identical copy. Size may change. Source frame rate and lossless quality are not guaranteed; exports use 30 fps.</p>
                 <Field label="Fit"><Select label="Fit" value={fit} onChange={setFit} options={[["cover", "Crop to fill"], ["contain", "Fit (blurred borders)"]]} /></Field>
                 <Range label="Zoom" value={zoom} onChange={setZoom} min={1} max={3} step={0.05} unit="×" />
                 <Range label="Pan left / right" value={panX} onChange={setPanX} min={-1} max={1} step={0.05} />
@@ -229,6 +241,19 @@ export function EditorTool() {
                   </div>
                 ))}
                 <Button size="sm" variant="outline" onClick={() => setOverlays((os) => [...os, newOverlay(now, Math.min(trim.length, now + 3))])}><Plus className="size-4" /> Add text at playhead</Button>
+              </Section>
+              <Section title="Scrolling headline ticker">
+                <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-primary" checked={ticker.enabled} onChange={e => setTicker(s => ({ ...s, enabled: e.target.checked }))} /> Include ticker in video</label>
+                <p className="text-xs text-muted-foreground">Enter your headlines. They scroll automatically throughout the entire selected video, with no separate export.</p>
+                {ticker.enabled && <>
+                  <Field label="Headlines (one per line)"><textarea className={inputCls} rows={4} aria-label="Editor headlines" placeholder="Enter your real headlines" value={ticker.text} onChange={e => setTicker(s => ({ ...s, text: e.target.value }))} /></Field>
+                  <Field label="Ticker label"><input className={inputCls} aria-label="Editor ticker label" value={ticker.label} onChange={e => setTicker(s => ({ ...s, label: e.target.value }))} /></Field>
+                  <Range label="Ticker speed" value={ticker.speed} min={30} max={600} step={10} unit=" px/s" onChange={speed => setTicker(s => ({ ...s, speed }))} />
+                  <Range label="Ticker text size" value={ticker.size} min={20} max={90} onChange={size => setTicker(s => ({ ...s, size }))} />
+                  <Field label="Ticker position"><Select label="Ticker position" value={ticker.position} onChange={position => setTicker(s => ({ ...s, position }))} options={[["bottom", "Bottom"], ["top", "Top"]]} /></Field>
+                  <ColorIn label="Ticker bar" value={ticker.background} onChange={background => setTicker(s => ({ ...s, background }))} />
+                  <ColorIn label="Ticker text" value={ticker.color} onChange={color => setTicker(s => ({ ...s, color }))} />
+                </>}
               </Section>
               <Section title="Logo">
                 <label className="flex items-center gap-2 text-sm font-medium text-foreground"><input type="checkbox" className="accent-primary" checked={showLogo} onChange={(e) => setShowLogo(e.target.checked)} /> Show logo</label>
@@ -270,8 +295,8 @@ export function EditorTool() {
                 <Button variant="outline" size="sm" onClick={togglePlay} disabled={busy}>{playing ? <Pause className="size-4" /> : <Play className="size-4" />} {playing ? "Pause" : "Play"}</Button>
                 <Button variant="outline" size="sm" onClick={stopPlay} disabled={busy}><Square className="size-4" /> Stop</Button>
                 <span className="text-sm tabular-nums text-muted-foreground">{fmtTime(now)} / {fmtTime(trim.length)}</span>
-                <span className="ml-auto text-xs text-muted-foreground">Output {W}×{H}</span>
-                <Button onClick={exportVideo} disabled={busy}><Film className="size-4" /> Export video</Button>
+                <span className="ml-auto text-xs text-muted-foreground">Output {W}×{H} · Full clip {fmtTime(trim.length)}</span>
+                <Button onClick={exportVideo} disabled={busy}><Film className="size-4" /> Export {fmtTime(trim.length)}</Button>
               </div>
             </div>
           )}

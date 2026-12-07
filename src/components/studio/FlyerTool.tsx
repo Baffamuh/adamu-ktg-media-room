@@ -12,7 +12,8 @@ const SIZES: Record<Size, [number, number, string]> = {
   story: [1080, 1920, "Story / Status 9:16"],
   landscape: [1920, 1080, "Landscape 16:9"],
 };
-type Template = "release" | "event" | "promo";
+type Template = "release" | "event" | "promo" | "editorial";
+const TEMPLATES: [Template, string, string][] = [["release", "Music release", "Bold diagonal"], ["event", "Live event", "Framed spotlight"], ["promo", "Promotion", "Statement card"], ["editorial", "Editorial", "Clean split layout"]];
 
 export function FlyerTool() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -40,80 +41,95 @@ export function FlyerTool() {
     c.width = W; c.height = H;
     const ctx = c.getContext("2d")!;
     const u = Math.min(W, H) / 1080;
-    // background
+    const pad = 60 * u;
+    const light = template === "editorial";
+    const ink = light ? secondary : BRAND.white;
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, secondary); g.addColorStop(1, BRAND.navyDeep);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (img) {
-      drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, W, H, "cover");
-      const og = ctx.createLinearGradient(0, H * 0.25, 0, H);
-      og.addColorStop(0, `rgba(6,18,58,${overlay * 0.3})`);
-      og.addColorStop(1, `rgba(6,18,58,${Math.min(1, overlay + 0.35)})`);
-      ctx.fillStyle = og; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = light ? BRAND.white : g; ctx.fillRect(0, 0, W, H);
+    const landscape = size === "landscape";
+    let left = pad, top = H * 0.36, maxW = W - pad * 2;
+    const footerY = H - 130 * u;
+    if (template === "editorial") {
+      const photoW = landscape ? W * 0.46 : W;
+      const photoH = landscape ? H : H * 0.36;
+      const photoX = landscape ? W - photoW : 0;
+      ctx.fillStyle = secondary; ctx.fillRect(photoX, 0, photoW, photoH);
+      if (img) drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, photoX, 0, photoW, photoH);
+      else { ctx.fillStyle = primary; ctx.beginPath(); ctx.arc(photoX + photoW * 0.65, photoH * 0.4, photoW * 0.3, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = primary; ctx.fillRect(0, photoH - 12 * u, landscape ? W * 0.54 : W, 12 * u);
+      top = landscape ? H * 0.23 : photoH + 35 * u;
+      maxW = landscape ? W * 0.54 - pad * 2 : maxW;
     } else {
-      ctx.fillStyle = primary; ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.moveTo(W, 0); ctx.lineTo(W, H * 0.55); ctx.lineTo(W * 0.35, 0); ctx.fill();
-      ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(W * 0.15, H * 0.75, W * 0.4, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
+      if (img) {
+        drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, W, H);
+        const shade = ctx.createLinearGradient(0, 0, 0, H);
+        shade.addColorStop(0, `rgba(6,18,58,${overlay * 0.4})`);
+        shade.addColorStop(1, `rgba(6,18,58,${Math.min(1, overlay + 0.35)})`);
+        ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+      }
+      if (template === "release") {
+        ctx.fillStyle = primary; ctx.beginPath(); ctx.moveTo(W * 0.45, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H * 0.4); ctx.fill();
+        ctx.fillRect(pad, H * 0.27, 120 * u, 10 * u);
+        top = H * (landscape ? 0.28 : 0.36);
+      } else if (template === "event") {
+        ctx.strokeStyle = primary; ctx.lineWidth = 12 * u; ctx.strokeRect(28 * u, 28 * u, W - 56 * u, H - 56 * u);
+        ctx.globalAlpha = 0.2; ctx.strokeStyle = BRAND.white; ctx.lineWidth = 2 * u;
+        ctx.beginPath(); ctx.arc(W / 2, H * 0.36, W * 0.38, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        left = pad + 20 * u; maxW = W - left * 2; top = H * 0.3;
+      } else {
+        ctx.fillStyle = primary; ctx.fillRect(0, 0, W, H * 0.19);
+        ctx.fillStyle = secondary; roundRect(ctx, pad * 0.6, H * 0.25, W - pad * 1.2, footerY - H * 0.25 - 25 * u, 30 * u); ctx.fill();
+        left = pad * 1.2; maxW = W - left * 2; top = H * 0.29;
+      }
     }
-    // template accents
-    if (template === "event") {
-      ctx.fillStyle = primary; ctx.fillRect(0, 0, W, 18 * u); ctx.fillRect(0, H - 18 * u, W, 18 * u);
-    } else if (template === "promo") {
-      ctx.strokeStyle = BRAND.white; ctx.lineWidth = 6 * u; ctx.strokeRect(36 * u, 36 * u, W - 72 * u, H - 72 * u);
-    } else {
-      ctx.fillStyle = primary;
-      ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(W * 0.6, H); ctx.lineTo(0, H * 0.82); ctx.fill();
+    const ls = 135 * u;
+    if (logo) ctx.drawImage(logo, W - ls - pad, 35 * u, ls, ls);
+    // Fit all copy in the available area; long titles shrink instead of overlapping the footer.
+    const areaH = footerY - top - 55 * u;
+    const blocks = [
+      { text: kicker, weight: "800", base: 30, gap: 24, color: primary },
+      { text: title.toUpperCase(), weight: "900", base: template === "editorial" ? 92 : 112, gap: 18, color: ink },
+      { text: subtitle, weight: "800", base: 42, gap: 22, color: ink },
+      { text: details, weight: "600", base: 32, gap: 0, color: ink },
+    ];
+    let scale = 1;
+    const layout = () => blocks.map(b => {
+      const fs = b.base * u * scale;
+      ctx.font = `${b.weight} ${fs}px ${FONT}`;
+      const lines = b.text ? wrapLines(ctx, b.text, maxW) : [];
+      return { ...b, fs, lines, height: lines.length * fs * 1.18 + (lines.length ? b.gap * u * scale : 0) };
+    });
+    let fitted = layout();
+    while (fitted.reduce((a, b) => a + b.height, 0) > areaH && scale > 0.08) { scale *= 0.94; fitted = layout(); }
+    let y = top;
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    for (const b of fitted) {
+      ctx.font = `${b.weight} ${b.fs}px ${FONT}`; ctx.fillStyle = b.color;
+      for (const line of b.lines) { ctx.fillText(line, left, y, maxW); y += b.fs * 1.18; }
+      if (b.lines.length) y += b.gap * u * scale;
     }
-    // logo
-    const ls = 170 * u;
-    if (logo) ctx.drawImage(logo, W - ls - 50 * u, 50 * u, ls, ls);
-    // text
-    const pad = 70 * u;
-    const maxW = W - pad * 2;
-    let y = H * (size === "landscape" ? 0.38 : 0.5);
-    ctx.textBaseline = "top";
-    ctx.font = `800 ${38 * u}px ${FONT}`;
-    const kw = ctx.measureText(kicker).width + 40 * u;
-    if (kicker) {
-      ctx.fillStyle = primary; roundRect(ctx, pad, y, kw, 62 * u, 8 * u); ctx.fill();
-      ctx.fillStyle = BRAND.white; ctx.fillText(kicker, pad + 20 * u, y + 12 * u);
-      y += 90 * u;
-    }
-    let ts = 130 * u;
-    ctx.font = `900 ${ts}px ${FONT}`;
-    let lines = wrapLines(ctx, title.toUpperCase(), maxW);
-    while (lines.length > 3 && ts > 60 * u) { ts -= 8 * u; ctx.font = `900 ${ts}px ${FONT}`; lines = wrapLines(ctx, title.toUpperCase(), maxW); }
-    ctx.fillStyle = BRAND.white;
-    ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 20 * u;
-    for (const l of lines) { ctx.fillText(l, pad, y); y += ts * 1.02; }
-    ctx.shadowBlur = 0;
-    y += 10 * u;
-    ctx.font = `italic 800 ${48 * u}px ${FONT}`; ctx.fillStyle = BRAND.white;
-    for (const l of wrapLines(ctx, subtitle, maxW)) { ctx.fillText(l, pad, y); y += 58 * u; }
-    ctx.fillStyle = primary; ctx.fillRect(pad, y + 12 * u, 120 * u, 8 * u);
-    y += 46 * u;
-    ctx.font = `600 ${36 * u}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.92)";
-    for (const l of wrapLines(ctx, details, maxW)) { ctx.fillText(l, pad, y); y += 46 * u; }
-    // CTA + footer
-    const fy = H - 120 * u;
+    ctx.fillStyle = light ? secondary : BRAND.white;
     if (cta) {
-      ctx.font = `900 ${38 * u}px ${FONT}`;
-      const cw = ctx.measureText(cta).width + 70 * u;
-      ctx.fillStyle = BRAND.white; roundRect(ctx, pad, fy - 30 * u, cw, 76 * u, 40 * u); ctx.fill();
-      ctx.fillStyle = secondary; ctx.fillText(cta, pad + 35 * u, fy - 10 * u);
+      ctx.font = `900 ${28 * u}px ${FONT}`;
+      const cw = Math.min(maxW, ctx.measureText(cta).width + 48 * u);
+      roundRect(ctx, left, footerY, cw, 54 * u, template === "event" ? 3 * u : 27 * u); ctx.fill();
+      ctx.fillStyle = light ? BRAND.white : secondary; ctx.textBaseline = "middle";
+      ctx.fillText(cta, left + 24 * u, footerY + 27 * u, cw - 48 * u);
     }
-    ctx.font = `600 ${28 * u}px ${FONT}`; ctx.fillStyle = BRAND.white; ctx.textAlign = "right";
-    ctx.fillText(contact, W - pad, fy - 4 * u);
-    ctx.font = `800 ${22 * u}px ${FONT}`; ctx.globalAlpha = 0.8;
-    ctx.fillText(BRAND.name, W - pad, fy + 32 * u);
-    ctx.globalAlpha = 1; ctx.textAlign = "left";
+    ctx.textBaseline = "top"; ctx.font = `600 ${22 * u}px ${FONT}`; ctx.fillStyle = ink;
+    ctx.fillText(contact, left, H - 56 * u, maxW);
+    ctx.textAlign = "right"; ctx.font = `800 ${16 * u}px ${FONT}`;
+    if (!landscape || template !== "editorial") ctx.fillText(BRAND.name, W - pad, H - 26 * u, maxW);
+    ctx.textAlign = "left";
+
   }, [W, H, size, template, img, logo, fontsTick, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay]);
 
   function applyTemplate(t: Template) {
     setTemplate(t);
     if (t === "release") { setKicker("NEW SINGLE"); setCta("STREAM NOW"); }
     if (t === "event") { setKicker("LIVE EVENT"); setCta("GET TICKETS"); setDetails("Sat 20 Dec · 7PM\nMamba Arena, Kano"); }
+    if (t === "editorial") { setKicker("IN THE SPOTLIGHT"); setCta("DISCOVER MORE"); }
     if (t === "promo") { setKicker("LIMITED OFFER"); setCta("BOOK NOW"); setDetails("30% off video production\nThis month only"); }
   }
 
@@ -128,7 +144,11 @@ export function FlyerTool() {
       controls={
         <>
           <Section title="Layout">
-            <Field label="Template"><Select label="Template" value={template} onChange={applyTemplate} options={[["release", "Music release"], ["event", "Event"], ["promo", "Promotion"]]} /></Field>
+            <div className="grid grid-cols-2 gap-2">{TEMPLATES.map(([key, label, desc]) => <button key={key} type="button" aria-pressed={template === key} onClick={() => applyTemplate(key)} className={`overflow-hidden rounded-xl border p-3 text-left transition ${template === key ? "border-primary bg-accent ring-1 ring-primary" : "border-border bg-background hover:border-primary"}`}>
+              <div className={`relative mb-2 h-16 overflow-hidden rounded-md ${key === "editorial" ? "bg-muted" : "bg-navy"}`}><div className={`absolute bg-primary ${key === "release" ? "-right-3 -top-4 size-16 rotate-45" : key === "event" ? "inset-2 border-2 border-primary bg-transparent" : key === "promo" ? "inset-x-0 top-0 h-5" : "right-0 top-0 h-full w-2/5"}`} /><div className={`absolute bottom-3 left-3 h-2 w-1/2 ${key === "editorial" ? "bg-secondary" : "bg-primary-foreground"}`} /></div>
+              <span className="block text-xs font-bold text-foreground">{label}</span><span className="text-[10px] text-muted-foreground">{desc}</span>
+            </button>)}</div>
+            <Field label="Template"><Select label="Template" value={template} onChange={applyTemplate} options={TEMPLATES.map(([key, label]) => [key, label])} /></Field>
             <Field label="Size"><Select label="Size" value={size} onChange={setSize} options={Object.entries(SIZES).map(([k, v]) => [k as Size, v[2]])} /></Field>
             <FilePick label="Background photo" accept="image/*" file={photo} onFile={setPhoto} />
             {photo && <Range label="Photo darkening" value={overlay} onChange={setOverlay} min={0} max={1} step={0.05} />}
