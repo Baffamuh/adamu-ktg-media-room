@@ -1,4 +1,4 @@
-import { durationMatches } from "./export-settings";
+import { durationMatches, recordingBudget, recoveryAllowed } from "./export-settings";
 
 /**
  * Browser-only real-time canvas recorder (MediaRecorder + Web Audio).
@@ -47,29 +47,34 @@ export type RecordOptions = {
   draw: (t: number, analyser: AnalyserNode | null) => void;
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
+  onRecovery?: (message: string) => void;
+  maxBytes?: number;
 };
 
 export type RecordResult = { blob: Blob; mime: MimeChoice };
 
-function waitEvent(el: HTMLMediaElement, ev: string, ms = 15000) {
+function waitEvent(el: HTMLMediaElement, ev: string, ms = 15000, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const cleanup = () => { clearTimeout(to); el.removeEventListener(ev, done); el.removeEventListener("error", failed); };
+    const cleanup = () => { clearTimeout(to); el.removeEventListener(ev, done); el.removeEventListener("error", failed); signal?.removeEventListener("abort", cancelled); };
     const done = () => { cleanup(); resolve(); };
     const failed = () => { cleanup(); reject(new Error("Media file could not be decoded")); };
+    const cancelled = () => { cleanup(); reject(new Error("Export cancelled")); };
     const to = setTimeout(() => { cleanup(); reject(new Error(`Media timed out waiting for ${ev}`)); }, ms);
+    signal?.addEventListener("abort", cancelled, { once: true });
+    if (signal?.aborted) { cancelled(); return; }
     el.addEventListener(ev, done, { once: true });
     el.addEventListener("error", failed, { once: true });
   });
 }
 
-export async function prepareMedia(el: HTMLMediaElement, start: number) {
-  if (el.readyState < 1) await waitEvent(el, "loadedmetadata");
+export async function prepareMedia(el: HTMLMediaElement, start: number, signal?: AbortSignal) {
+  if (el.readyState < 1) await waitEvent(el, "loadedmetadata", 15000, signal);
   if (Math.abs(el.currentTime - start) > 0.01) {
-    const p = waitEvent(el, "seeked");
+    const p = waitEvent(el, "seeked", 15000, signal);
     el.currentTime = start;
     await p;
   }
-  if (el.readyState < 3) await waitEvent(el, "canplay").catch(() => undefined);
+  if (el.readyState < 3) await waitEvent(el, "canplay", 15000, signal);
 }
 
 export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
@@ -86,6 +91,16 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
   const gains: [GainNode, AudioSource][] = [];
   const chunks: Blob[] = [];
   let recorderError: Error | null = null;
+  let encodedBytes = 0;
+  const maxBytes = o.maxBytes ?? recordingBudget();
+  const clock = sources.find(s => s.clock) ?? null;
+  let buffering = false;
+  const pauseForBuffer = () => {
+    if (rec?.state !== "recording") return;
+    buffering = true;
+    rec.pause();
+    for (const s of sources) s.el.pause();
+  };
   try {
     if (sources.length) {
       actx = new AudioContext();
@@ -96,7 +111,7 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
       analyser.smoothingTimeConstant = 0.75;
       for (const s of sources) {
         s.el.muted = false; s.el.volume = 1;
-        await prepareMedia(s.el, s.start);
+        await prepareMedia(s.el, s.start, o.signal);
         const node = actx.createMediaElementSource(s.el);
         const g = actx.createGain();
         g.gain.value = (s.gain ?? 1) * (s.envelope?.(0) ?? 1);
@@ -106,43 +121,68 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
     }
     if (o.signal?.aborted) throw new Error("Export cancelled");
     rec = new MediaRecorder(stream, { mimeType: mime.mime, videoBitsPerSecond: o.bitrate ?? 8_000_000, audioBitsPerSecond: 192_000 });
-    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    rec.ondataavailable = e => {
+      encodedBytes += e.data.size;
+      if (encodedBytes > maxBytes) recorderError = new Error("Export exceeded the safe working-memory budget. Your source is unchanged. Retry with compact quality or explicitly split the clip.");
+      else if (e.data.size) chunks.push(e.data);
+    };
     rec.onerror = () => { recorderError = new Error("The browser encoder stopped. Try a lower output quality or a shorter clip."); };
     stopped = new Promise<void>(r => { rec!.onstop = () => r(); });
-    const clock = sources.find(s => s.clock) ?? null;
+    clock?.el.addEventListener("waiting", pauseForBuffer);
+    clock?.el.addEventListener("stalled", pauseForBuffer);
+    clock?.el.addEventListener("pause", pauseForBuffer);
     o.draw(0, analyser);
     rec.start(1000);
     await Promise.all(sources.map(s => s.el.play()));
     const t0 = performance.now();
-    let lastTime = 0, lastAdvance = t0;
+    let lastTime = 0, lastAdvance = t0, retries = 0;
     await new Promise<void>((resolve, reject) => {
-      const tick = () => {
+      const tick = async () => {
         try {
           if (o.signal?.aborted) throw new Error("Export cancelled");
           if (recorderError) throw recorderError;
           if (document.hidden) throw new Error("Export interrupted because this tab was hidden. Keep it visible until export finishes.");
           const t = clock ? Math.max(0, clock.el.currentTime - clock.start) : (performance.now() - t0) / 1000;
           if (t > lastTime + 0.001) { lastTime = t; lastAdvance = performance.now(); }
-          if (performance.now() - lastAdvance > 20000) throw new Error("Playback stalled during export. Check the source file and try again.");
+          if (clock && performance.now() - lastAdvance > (buffering ? 500 : 2000) && !clock.el.ended) {
+            if (!recoveryAllowed(retries)) throw new Error("Playback could not recover after three attempts. Your timeline is preserved. Try Safe export, or convert the original locally to MP4 H.264/AAC if it cannot play.");
+            retries++;
+            if (rec!.state === "recording") rec!.pause();
+            for (const s of sources) s.el.pause();
+            o.onRecovery?.(`Recovering playback (attempt ${retries}/3). No footage is skipped.`);
+            // Stay on the same frame; seeking forward would lose footage and audio.
+            await Promise.all(sources.map(s => prepareMedia(s.el, s.el.currentTime, o.signal)));
+            if (o.signal?.aborted) throw new Error("Export cancelled");
+            if (document.hidden) throw new Error("Keep this tab visible during export. Your timeline is unchanged.");
+            o.draw(Math.min(t, o.duration), analyser);
+            buffering = false;
+            if (rec!.state === "paused") rec!.resume();
+            await Promise.all(sources.filter(s => !s.el.ended).map(s => s.el.play()));
+            lastAdvance = performance.now();
+            o.onRecovery?.(`Playback recovered after attempt ${retries}/3. Rendering resumed.`);
+          }
           if (clock?.el.ended && t < o.duration - 0.3) throw new Error("The source stopped before the selected end. No incomplete download was saved.");
           for (const [g, s] of gains) if (s.envelope) g.gain.value = (s.gain ?? 1) * s.envelope(t);
           o.draw(Math.min(t, o.duration), analyser);
           o.onProgress?.(Math.min(0.98, t / o.duration * 0.98));
           if (t >= o.duration || clock?.el.ended) resolve();
-          else requestAnimationFrame(tick);
+          else setTimeout(() => void tick(), 1000 / fps);
         } catch (e) { reject(e); }
       };
-      requestAnimationFrame(tick);
+      void tick();
     });
     await new Promise(r => setTimeout(r, 120));
     if (rec.state !== "inactive") rec.stop();
     await stopped;
     if (recorderError) throw recorderError;
   } finally {
+    clock?.el.removeEventListener("waiting", pauseForBuffer);
+    clock?.el.removeEventListener("stalled", pauseForBuffer);
+    clock?.el.removeEventListener("pause", pauseForBuffer);
     for (const s of sources) s.el.pause();
     if (rec && rec.state !== "inactive") { rec.stop(); await stopped; }
     stream.getTracks().forEach(t => t.stop());
-    await actx?.close();
+    if (actx && actx.state !== "closed") await actx.close().catch(() => undefined);
     for (const s of sources) { s.el.removeAttribute("src"); s.el.load(); }
   }
   if (o.signal?.aborted) throw new Error("Export cancelled");
@@ -157,8 +197,8 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
 export async function validateVideo(blob: Blob, expectedDuration?: number): Promise<{ width: number; height: number; duration: number }> {
   if (blob.size < 1000) throw new Error("Export produced an empty file. Please try again.");
   const url = URL.createObjectURL(blob);
+  const v = document.createElement("video");
   try {
-    const v = document.createElement("video");
     v.muted = true;
     v.preload = "metadata";
     v.src = url;
@@ -178,6 +218,7 @@ export async function validateVideo(blob: Blob, expectedDuration?: number): Prom
     await endFrame;
     return { width: v.videoWidth, height: v.videoHeight, duration: v.duration };
   } finally {
+    v.pause(); v.removeAttribute("src"); v.load();
     URL.revokeObjectURL(url);
   }
 }

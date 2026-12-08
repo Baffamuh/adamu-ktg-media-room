@@ -39,3 +39,6 @@ use the editor.
 - Share recording and length validation in `src/lib/media/recorder.ts`; always release tracks, audio contexts and media elements after success, failure or cancellation.
 - Use `src/lib/media/ticker.ts` for the editor's ticker in both preview and export so its timing spans the full clip.
 - Use `src/lib/media/export-settings.ts` for full-source segment selection and bitrate estimates; encoded exports are not byte-identical originals.
+- Persist private editor settings through the validated versioned schema in `src/lib/media/projects.ts`; browser storage and JSON backups never contain media bytes or object URLs, and restored projects require matching original files.
+- Keep editor preview canvases bounded independently of export resolution to avoid duplicate high-resolution surfaces; render exports on a dedicated canvas and enforce a conservative encoded-output memory budget.
+- Stall recovery pauses the recorder and all audio sources, retries at the same source position without skipping footage, and fails after three attempts; never replace synchronous audio exports with silent frame stepping.

@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { BRAND, FONT, cornerPos, drawImageBox, fmtTime, roundRect, slug, wrapLines, type Corner } from "@/lib/media/brand";
 import { ASPECTS, clampTrim, fadeAt, outputSize, overlayState, type Aspect, type Overlay, type TextAnim } from "@/lib/media/editor";
 import { drawTicker, type TickerSettings } from "@/lib/media/ticker";
-import { sourceBitrate } from "@/lib/media/export-settings";
+import { deviceWarnings, estimatedOutputBytes, exportBitrate, recordingBudget } from "@/lib/media/export-settings";
+import { sourceMatches, type EditorProject } from "@/lib/media/projects";
+import { ProjectLibrary } from "./ProjectLibrary";
 import { makeMediaEl, recordCanvas, type AudioSource } from "@/lib/media/recorder";
 import { CanvasStage, ColorIn, ExportStatus, Field, FilePick, Range, Section, Select, ToolShell, inputCls, useExport, useObjectUrl } from "./ui";
 import { useBrandReady } from "./useBrandReady";
@@ -27,8 +29,14 @@ export function EditorTool() {
   const [trimS, setTrimS] = useState(0);
   const [trimE, setTrimE] = useState(0);
   const [aspect, setAspect] = useState<Aspect>("original");
-  const [short, setShort] = useState(0);
+  const [short, setShort] = useState<EditorProject["settings"]["short"]>(0);
   const [quality, setQuality] = useState<"source" | "high" | "compact">("source");
+  const [fps, setFps] = useState<24 | 30 | 60>(30);
+  const [memoryGB, setMemoryGB] = useState(4);
+  const [recovery, setRecovery] = useState("");
+  const [relink, setRelink] = useState<EditorProject | null>(null);
+  const pending = useRef<EditorProject | null>(null);
+  useEffect(() => { const n = navigator as Navigator & { deviceMemory?: number }; setMemoryGB(n.deviceMemory ?? (matchMedia("(pointer: coarse)").matches ? 2 : 4)); }, []);
   const [ticker, setTicker] = useState<TickerSettings>({ enabled: true, text: "", label: "HEADLINES", speed: 160, size: 44, position: "bottom", background: BRAND.navy, color: BRAND.white });
   const [fit, setFit] = useState<Fit>("cover");
   const [panX, setPanX] = useState(0);
@@ -57,13 +65,40 @@ export function EditorTool() {
 
   useEffect(() => { setMeta(null); setLoadErr(null); setPlaying(false); setNow(0); }, [url]);
 
+  const bitrate = exportBitrate(quality, file?.size ?? 0, meta?.d ?? 1, fps);
+  const estimatedBytes = estimatedOutputBytes(trim.length, bitrate);
+  const warnings = meta ? deviceWarnings(file?.size ?? 0, meta.w, meta.h, memoryGB, estimatedBytes) : [];
+  function safeExport() { setShort(Math.min(1080, Math.min(meta?.w ?? 1080, meta?.h ?? 1080)) >= 1080 ? 1080 : Math.min(meta?.w ?? 720, meta?.h ?? 720) >= 720 ? 720 : Math.min(meta?.w ?? 480, meta?.h ?? 480) >= 480 ? 480 : 0); setFps(30); setQuality("compact"); }
+  function applySettings(p: EditorProject) {
+    const s = p.settings;
+    setTrimS(s.trimS); setTrimE(s.trimE); setAspect(s.aspect); setShort(s.short); setQuality(s.quality); setFps(s.fps);
+    setFit(s.fit); setPanX(s.panX); setPanY(s.panY); setZoom(s.zoom); setBrightness(s.brightness); setContrast(s.contrast); setSaturation(s.saturation);
+    setOverlays(s.overlays); setTicker(s.ticker); setShowLogo(s.showLogo); setLogoCorner(s.logoCorner); setLogoSize(s.logoSize); setLogoOpacity(s.logoOpacity);
+    setVol(s.vol); setMusicVol(s.musicVol); setMusicOffset(s.musicOffset); setFadeIn(s.fadeIn); setFadeOut(s.fadeOut);
+    nextId = Math.max(nextId, ...s.overlays.map(o => Number(o.id) + 1).filter(Number.isFinite));
+    ex.reset();
+  }
+  function restoreProject(p: EditorProject) {
+    stopPlay(); applySettings(p); setMusic(null); setRelink(p);
+    if (file && meta && sourceMatches(p, file)) { pending.current = null; }
+    else { pending.current = p.source ? p : null; setFile(null); setMeta(null); }
+  }
+  function captureProject() {
+    return { source: file && meta ? { name: file.name, size: file.size, duration: meta.d } : relink?.source ?? null,
+      music: music ? { name: music.name, size: music.size } : relink?.music ?? null,
+      settings: { trimS, trimE, aspect, short, quality, fps, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, ticker, showLogo, logoCorner, logoSize, logoOpacity, vol, musicVol, musicOffset, fadeIn, fadeOut } };
+  }
   function onMeta() {
     const v = videoRef.current!;
     if (!v.videoWidth) { setLoadErr("This file has no video picture this browser can decode. Try MP4 (H.264) or WebM."); return; }
     if (!Number.isFinite(v.duration) || v.duration <= 0) { setLoadErr("The video has no readable duration. Try an MP4 with complete duration information."); return; }
     setMeta({ d: v.duration, w: v.videoWidth, h: v.videoHeight });
-    setTrimS(0); setTrimE(v.duration);
-    setOverlays([]);
+    const restored = pending.current;
+    if (restored && file && !sourceMatches(restored, file)) { setMeta(null); setLoadErr(`Re-select the original file: ${restored.source?.name ?? "video"}. This file does not match the saved project.`); return; }
+    if (restored && Math.abs((restored.source?.duration ?? v.duration) - v.duration) > 1.5) { setMeta(null); setLoadErr("The original video duration does not match this project. Re-select the original file."); return; }
+    if (restored) { pending.current = null; }
+    else { setTrimS(0); setTrimE(v.duration); setOverlays([]); }
+    setLoadErr(null);
   }
 
   const st = useRef({ trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker });
@@ -117,7 +152,8 @@ export function EditorTool() {
   // preview loop
   useEffect(() => {
     const c = canvasRef.current, v = videoRef.current; if (!c || !v) return;
-    c.width = W; c.height = H;
+    const scale = Math.min(1, 960 / Math.max(W, H));
+    c.width = Math.max(2, Math.round(W * scale)); c.height = Math.max(2, Math.round(H * scale));
     let raf = 0;
     const loop = () => {
       if (ex.state.status !== "working" && meta) {
@@ -127,7 +163,8 @@ export function EditorTool() {
         const f = fadeAt(Math.max(0, t), s.trim.length, s.fadeIn, s.fadeOut);
         v.volume = Math.min(1, vol * f);
         if (musicRef.current) musicRef.current.volume = Math.min(1, musicVol * f);
-        draw(c.getContext("2d")!, v, Math.max(0, t));
+        const ctx = c.getContext("2d")!;
+        ctx.save(); ctx.scale(c.width / W, c.height / H); draw(ctx, v, Math.max(0, t)); ctx.restore();
         setNow(Math.max(0, t));
       }
       raf = requestAnimationFrame(loop);
@@ -153,26 +190,29 @@ export function EditorTool() {
   }
   function stopPlay() { const v = videoRef.current; if (!v) return; v.pause(); musicRef.current?.pause(); v.currentTime = trim.start; setPlaying(false); }
 
-  useEffect(() => { const v = videoRef.current; if (v && meta && !playing) v.currentTime = trim.start; }, [trim.start]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const v = videoRef.current; if (v && meta && !playing) v.currentTime = trim.start; }, [trim.start, meta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function upd(id: string, patch: Partial<Overlay>) { setOverlays((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o))); }
 
   function exportVideo() {
     if (!url || !meta) return;
-    stopPlay();
+    if (relink?.music && !music) { setLoadErr(`Re-select background music: ${relink.music.name}, or remove that requirement below.`); return; }
+    stopPlay(); setRecovery("");
     const len = trim.length;
     ex.run("Rendering video", async (signal, progress) => {
-      const c = canvasRef.current!;
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
       const v = makeMediaEl("video", url) as HTMLVideoElement;
       const sources: AudioSource[] = [{ el: v, start: trim.start, gain: vol, clock: true, envelope: (t: number) => fadeAt(t, len, fadeIn, fadeOut) }];
       if (musicUrl) sources.push({ el: makeMediaEl("audio", musicUrl), start: musicOffset, gain: musicVol, clock: false, envelope: (t: number) => fadeAt(t, len, fadeIn, fadeOut) });
+      try {
       const r = await recordCanvas({
-        canvas: c, duration: len, signal, onProgress: progress, audio: sources,
-        bitrate: quality === "source" ? sourceBitrate(file?.size ?? 0, meta.d) : quality === "high" ? 20_000_000 : 6_000_000,
+        canvas: c, duration: len, fps, signal, onProgress: progress, onRecovery: setRecovery, maxBytes: recordingBudget(memoryGB), audio: sources,
+        bitrate,
         draw: (t) => draw(c.getContext("2d")!, v, t),
       });
       v.removeAttribute("src"); v.load();
-      return { blob: r.blob, filename: `${slug(file?.name.replace(/\.[^.]+$/, "") ?? "video")}-edit.${r.mime.ext}`, info: `${W}×${H} · ${fmtTime(len)} · ${r.mime.label}` };
+      return { blob: r.blob, filename: `${slug(file?.name.replace(/\.[^.]+$/, "") ?? "video")}-edit.${r.mime.ext}`, info: `${W}×${H} · ${fps} fps · ${fmtTime(len)} · ${r.mime.label}` };
+      } finally { c.width = 1; c.height = 1; setRecovery(""); }
     });
   }
 
@@ -186,11 +226,15 @@ export function EditorTool() {
       subtitle="Full-length editing · Original-size output · Built-in headline ticker"
       controls={
         <>
+          <ProjectLibrary capture={captureProject} restore={restoreProject} />
           <Section title="Media">
             <FilePick label="Video file" accept="video/*" file={file} onFile={setFile} />
             <FilePick label="Background music (optional)" accept="audio/*" file={music} onFile={setMusic} />
+            {relink?.source && !meta && <p className="text-xs text-primary">Re-select original video: {relink.source.name}. Saved edits will be restored after it loads.</p>}
+            {relink?.music && !music && <div className="space-y-2"><p className="text-xs text-primary">Re-select background music: {relink.music.name}</p><Button size="sm" variant="outline" onClick={() => setRelink(p => p ? { ...p, music: null } : null)}>Continue without saved music</Button></div>}
             {loadErr && <p className="text-xs text-destructive">{loadErr}</p>}
             <p className="text-xs text-muted-foreground">Large files stay on your device. There is no upload-size or 30-second limit; available memory and browser support determine capacity.</p>
+            {warnings.map(w => <p key={w} className="text-xs text-destructive">{w}</p>)}
             {meta && <p className="text-xs text-muted-foreground">Source: {meta.w}×{meta.h} · {fmtTime(meta.d)}</p>}
           </Section>
           {meta && (
@@ -211,9 +255,13 @@ export function EditorTool() {
               </Section>
               <Section title="Frame & crop">
                 <Field label="Aspect ratio"><Select label="Aspect ratio" value={aspect} onChange={setAspect} options={ASPECTS} /></Field>
-                <Field label="Resolution"><Select label="Resolution" value={String(short)} onChange={(v) => setShort(Number(v))} options={[["0", "Keep source resolution"], ["480", "480p (smaller)"], ["720", "720p HD"], ["1080", "1080p Full HD"], ["2160", "2160p 4K (memory intensive)"]]} /></Field>
+                <Field label="Resolution"><Select label="Resolution" value={String(short)} onChange={(v) => setShort(Number(v) as EditorProject["settings"]["short"])} options={[["0", "Keep source resolution"], ["480", "480p (smaller)"], ["720", "720p HD"], ["1080", "1080p Full HD"], ["2160", "2160p 4K (memory intensive)"]]} /></Field>
                 <Field label="Export quality"><Select label="Export quality" value={quality} onChange={setQuality} options={[["source", "Match estimated source bitrate"], ["high", "High quality · 20 Mbps"], ["compact", "Smaller file · 6 Mbps"]]} /></Field>
-                <p className="text-xs text-muted-foreground">Editing creates a new encoded file, not an identical copy. Size may change. Source frame rate and lossless quality are not guaranteed; exports use 30 fps.</p>
+                <p className="text-xs text-muted-foreground">Editing creates a new encoded file, not a lossless copy. Frame rate is a target; browser performance may vary. Export runs in real time, with up to three playback recovery attempts.</p>
+                <Field label="Frame rate"><Select label="Frame rate" value={String(fps)} onChange={v => setFps(Number(v) as 24 | 30 | 60)} options={[["24", "24 fps"], ["30", "30 fps"], ["60", "60 fps (more demanding)"]]} /></Field>
+                <p className="text-sm font-semibold">Estimated output: ~{(estimatedBytes / 1024 / 1024).toFixed(1)} MB · {(bitrate / 1e6).toFixed(1)} Mbps</p>
+                <p className="text-xs text-muted-foreground">Estimate includes sound and container overhead; actual size varies. Conservative encoded-output budget: {(recordingBudget(memoryGB) / 1024 / 1024).toFixed(0)} MB. Source size is not capped. For very long clips, compact quality or explicit segments may be necessary.</p>
+                <Button size="sm" variant="secondary" onClick={safeExport}>Safe export settings</Button>
                 <Field label="Fit"><Select label="Fit" value={fit} onChange={setFit} options={[["cover", "Crop to fill"], ["contain", "Fit (blurred borders)"]]} /></Field>
                 <Range label="Zoom" value={zoom} onChange={setZoom} min={1} max={3} step={0.05} unit="×" />
                 <Range label="Pan left / right" value={panX} onChange={setPanX} min={-1} max={1} step={0.05} />
@@ -280,7 +328,7 @@ export function EditorTool() {
       }
       preview={
         <>
-          <video ref={videoRef} src={url ?? undefined} muted={false} className="pointer-events-none fixed left-0 top-0 size-px opacity-0" playsInline preload="auto" onLoadedMetadata={onMeta} onError={() => url && setLoadErr("This video format can't be played in this browser. Try MP4 (H.264) or WebM.")} onEnded={() => setPlaying(false)} />
+          <video ref={videoRef} src={url ?? undefined} muted={false} className="pointer-events-none fixed left-0 top-0 size-px opacity-0" playsInline preload="metadata" onLoadedMetadata={onMeta} onError={() => url && setLoadErr("This browser cannot decode this video. A lower export resolution cannot fix an unsupported codec. Convert a copy locally to MP4 (H.264 video + AAC audio), then re-select it; your original remains unchanged.")} onEnded={() => setPlaying(false)} />
           <audio ref={musicRef} src={musicUrl ?? undefined} preload="auto" className="hidden" />
           {meta ? <CanvasStage canvasRef={canvasRef} ratio={W / H} /> : (
             <div className="flex aspect-video items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted p-6 text-center">
@@ -300,6 +348,8 @@ export function EditorTool() {
               </div>
             </div>
           )}
+          {busy && recovery && <p role="status" className="rounded-lg border border-border bg-card p-3 text-sm">{recovery}</p>}
+          {ex.state.status === "error" && meta && <Button variant="secondary" onClick={() => { safeExport(); ex.reset(); }}>Apply safe settings to retry</Button>}
           <ExportStatus x={ex} />
         </>
       }
