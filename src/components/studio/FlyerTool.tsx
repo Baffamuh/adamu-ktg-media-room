@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { BRAND, FONT, drawImageBox, roundRect, slug, wrapLines, downloadBlob } from "@/lib/media/brand";
 import { CanvasStage, ColorIn, Field, FilePick, Range, Section, Select, TextIn, ToolShell, inputCls, useImage, useObjectUrl } from "./ui";
 import { useBrandReady } from "./useBrandReady";
+import { AiCopyPanel } from "./AiCopyPanel";
 
 type Size = "post" | "square" | "story" | "landscape";
 const SIZES: Record<Size, [number, number, string]> = {
@@ -153,6 +154,7 @@ export function FlyerTool() {
             <FilePick label="Background photo" accept="image/*" file={photo} onFile={setPhoto} />
             {photo && <Range label="Photo darkening" value={overlay} onChange={setOverlay} min={0} max={1} step={0.05} />}
           </Section>
+          <AiCopyPanel onApply={(v) => { setKicker(v.kicker); setTitle(v.title); setSubtitle(v.subtitle); setDetails(v.details); setCta(v.cta); }} />
           <Section title="Text">
             <Field label="Label"><TextIn value={kicker} onChange={setKicker} aria-label="Label" /></Field>
             <Field label="Title"><TextIn value={title} onChange={setTitle} aria-label="Title" /></Field>
