@@ -43,3 +43,6 @@ use the editor.
 - Keep editor preview canvases bounded independently of export resolution to avoid duplicate high-resolution surfaces; render exports on a dedicated canvas and enforce a conservative encoded-output memory budget.
 - Stall recovery pauses the recorder and all audio sources, retries at the same source position without skipping footage, and fails after three attempts; never replace synchronous audio exports with silent frame stepping.
 - Exception to browser-only: flyer AI copy (`src/lib/flyer-copy.server.ts`) calls the Lovable AI Gateway server-side, because the user explicitly requested it; keep all media processing in the browser.
+- Render song-style previews at a bounded size and exports on a separate full-size canvas so previews do not duplicate high-resolution export surfaces.
+- Keep reference-style lyric backgrounds muted and aligned to absolute song time; shorter footage holds its last frame without truncating the audio.
+- Use the same canvas drawing functions for flyer thumbnails, live previews and downloads so template cards represent actual designs.
