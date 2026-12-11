@@ -46,3 +46,7 @@ use the editor.
 - Render song-style previews at a bounded size and exports on a separate full-size canvas so previews do not duplicate high-resolution export surfaces.
 - Keep reference-style lyric backgrounds muted and aligned to absolute song time; shorter footage holds its last frame without truncating the audio.
 - Use the same canvas drawing functions for flyer thumbnails, live previews and downloads so template cards represent actual designs.
+- Finalize every recorded export with browser-side lossless packet remuxing in `src/lib/media/finalize.ts` before validation; finalized containers need duration and seek indexes, and no audio/video tracks may be discarded.
+- Mix export audio at 48 kHz, reserve memory for container finalization, and prefer standards-compatible H.264/AAC MP4; WebM fallback must not be advertised as guaranteed WhatsApp-compatible.
+- Share layer positioning through `src/lib/media/position.ts` and `MoveControls.tsx`; apply identical transforms in previews and exports and keep editor positions in backward-compatible validated project settings.
+- Cache audiogram static layers at the current canvas size and cap live visualization to 30 FPS to reduce mobile drawing load.

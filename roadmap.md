@@ -1,5 +1,5 @@
 # Current work
-- [ ] Finish four professional flyer designs with real thumbnail previews.
-- [ ] Add cinematic heart-glow lyrics, lower-positioned two-tone text, and optional video backgrounds.
-- [ ] Add vinyl-release song style with announcement, promotional badge and audio-reactive spectrum.
-- [ ] Check previews, controls, full-song exports and existing tests.
+- [ ] Rebuild export duration and seek indexes locally; prioritize mobile MP4 and verify sound/full length.
+- [ ] Improve mobile rendering load and the finished-video preview.
+- [ ] Add image, text and logo move controls across all six tools, preserving saved editor settings.
+- [ ] Run regression tests and browser export/download/seek checks.

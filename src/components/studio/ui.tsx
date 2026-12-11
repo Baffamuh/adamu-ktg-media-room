@@ -186,7 +186,8 @@ export function ExportStatus({ x }: { x: ReturnType<typeof useExport> }) {
       {s.status === "done" && (
         <>
           <p className="text-sm font-medium text-foreground">Export ready and verified — {s.info} · {(s.blob.size / 1024 / 1024).toFixed(2)} MB</p>
-          {preview && <video src={preview} controls className="max-h-64 w-full rounded-md bg-muted" />}
+          {preview && <div className="space-y-2"><p className="text-xs text-muted-foreground">Check the full duration, drag the playback bar, and turn up the player volume before downloading.</p><video aria-label="Finished export preview" src={preview} controls playsInline preload="metadata" className="max-h-96 w-full rounded-md bg-black" /></div>}
+          {s.blob.type.startsWith("video/webm") && <p className="text-xs text-amber-700 dark:text-amber-400">This browser exported WebM. Its duration and seek index are repaired, but WhatsApp may require MP4 H.264/AAC. Use a browser that supports MP4 recording or convert the downloaded file locally.</p>}
           <Button onClick={() => downloadBlob(s.blob, s.filename)}><Download className="size-4" /> Download {s.filename}</Button>
         </>
       )}
@@ -194,10 +195,11 @@ export function ExportStatus({ x }: { x: ReturnType<typeof useExport> }) {
   );
 }
 
-export function CanvasStage({ canvasRef, ratio, checker }: { canvasRef: React.RefObject<HTMLCanvasElement | null>; ratio: number; checker?: boolean }) {
+export function CanvasStage({ canvasRef, ratio, checker, onMove }: { canvasRef: React.RefObject<HTMLCanvasElement | null>; ratio: number; checker?: boolean; onMove?: ((dx: number, dy: number) => void) | undefined }) {
+  const last = useRef<{ x: number; y: number } | null>(null);
   return (
     <div className={`flex items-center justify-center rounded-2xl border border-border p-4 sm:p-6 ${checker ? "bg-checker" : "bg-muted"}`}>
-      <canvas ref={canvasRef} className="h-auto max-h-[70vh] w-auto max-w-full rounded-md shadow-lg" style={{ aspectRatio: String(ratio) }} />
+      <canvas ref={canvasRef} aria-label={onMove ? "Drag selected layer on preview" : "Design preview"} onPointerDown={e => { if (!onMove) return; e.currentTarget.setPointerCapture(e.pointerId); last.current = { x: e.clientX, y: e.clientY }; }} onPointerMove={e => { if (!last.current || !onMove) return; const r = e.currentTarget.getBoundingClientRect(); onMove((e.clientX - last.current.x) / r.width, (e.clientY - last.current.y) / r.height); last.current = { x: e.clientX, y: e.clientY }; }} onPointerUp={e => { last.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { last.current = null; }} className="h-auto max-h-[70vh] w-auto max-w-full rounded-md shadow-lg" style={{ aspectRatio: String(ratio), touchAction: onMove ? "none" : "auto", cursor: onMove ? "move" : "default" }} />
     </div>
   );
 }

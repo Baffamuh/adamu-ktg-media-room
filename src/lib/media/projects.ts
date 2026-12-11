@@ -6,6 +6,7 @@ export const projectSchema = z.object({
   source: z.object({ name: z.string().max(500), size: number(0, 1e14), duration: number(0, 1e7) }).nullable(),
   music: z.object({ name: z.string().max(500), size: number(0, 1e14) }).nullable(),
   settings: z.object({
+    positions: z.object({ image: z.object({ x: number(-.45, .45), y: number(-.45, .45), scale: number(.25, 2) }), text: z.object({ x: number(-.45, .45), y: number(-.45, .45), scale: number(.25, 2) }), logo: z.object({ x: number(-.45, .45), y: number(-.45, .45), scale: number(.25, 2) }) }).optional(),
     trimS: number(0, 1e7), trimE: number(0, 1e7), aspect: z.enum(["original", "16:9", "9:16", "1:1", "4:5"]),
     short: z.union([z.literal(0), z.literal(480), z.literal(720), z.literal(1080), z.literal(2160)]),
     quality: z.enum(["source", "high", "compact"]), fps: z.union([z.literal(24), z.literal(30), z.literal(60)]),

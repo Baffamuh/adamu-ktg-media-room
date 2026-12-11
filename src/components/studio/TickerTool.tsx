@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Film, Pause, Play, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,7 @@ type Res = "1080" | "720" | "vertical";
 const RES: Record<Res, [number, number, string]> = { "1080": [1920, 1080, "1920×1080"], "720": [1280, 720, "1280×720"], vertical: [1080, 1920, "1080×1920 vertical"] };
 
 export function TickerTool() {
+  const move = useMoveControls(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { logo, fontsTick } = useBrandReady();
   const [text, setText] = useState("ADAMU KTG Multimedia unveils new creative studio in Kano\nNew single “Rhythm of Kano” out this Friday\nBook video production, graphics and audio sessions today\nFollow @adamuktgmultimedia for updates");
@@ -36,8 +39,8 @@ export function TickerTool() {
   const [W, H] = RES[res];
   const headlines = text.split("\n").map((s) => s.trim()).filter(Boolean);
 
-  const st = useRef({ headlines, label, speed, fontSize, barH, pos, offset, textColor, barColor, labelColor, barOpacity, sep, showLogo, mode, bgColor, logo, W, H });
-  st.current = { headlines, label, speed, fontSize, barH, pos, offset, textColor, barColor, labelColor, barOpacity, sep, showLogo, mode, bgColor, logo, W, H };
+  const st = useRef({ moves: move.positions, headlines, label, speed, fontSize, barH, pos, offset, textColor, barColor, labelColor, barOpacity, sep, showLogo, mode, bgColor, logo, W, H });
+  st.current = { moves: move.positions, headlines, label, speed, fontSize, barH, pos, offset, textColor, barColor, labelColor, barOpacity, sep, showLogo, mode, bgColor, logo, W, H };
 
   function stripWidth(ctx: CanvasRenderingContext2D) {
     const s = st.current; const u = Math.min(s.W, s.H) / 1080;
@@ -68,8 +71,8 @@ export function TickerTool() {
     for (let x = x0; x < W; x += sw) {
       let cx = x;
       for (const h of s.headlines) {
-        ctx.fillText(h, cx, y + bh / 2 + 2 * u); cx += ctx.measureText(h).width + gap;
-        ctx.fillStyle = s.labelColor; ctx.fillText(s.sep, cx, y + bh / 2 + 2 * u); ctx.fillStyle = s.textColor;
+        positioned(ctx, s.moves.text, W, H, () => ctx.fillText(h, cx, y + bh / 2 + 2 * u)); cx += ctx.measureText(h).width + gap;
+        ctx.fillStyle = s.labelColor; positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.sep, cx, y + bh / 2 + 2 * u)); ctx.fillStyle = s.textColor;
         cx += ctx.measureText(s.sep).width + gap;
       }
     }
@@ -78,9 +81,9 @@ export function TickerTool() {
       ctx.fillStyle = s.labelColor;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(labelW, y); ctx.lineTo(labelW - 24 * u, y + bh); ctx.lineTo(0, y + bh); ctx.fill();
       let lx = 20 * u;
-      if (logoS && s.logo) { ctx.drawImage(s.logo, lx, y + bh / 2 - logoS / 2, logoS, logoS); lx += logoS + 12 * u; }
+      if (logoS && s.logo) { positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, lx, y + bh / 2 - logoS / 2, logoS, logoS)); lx += logoS + 12 * u; }
       ctx.font = `900 ${s.fontSize * 0.8 * u}px ${FONT}`; ctx.fillStyle = BRAND.white; ctx.textBaseline = "middle";
-      ctx.fillText(s.label, lx, y + bh / 2 + 2 * u);
+      positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.label, lx, y + bh / 2 + 2 * u));
     }
   }
 
@@ -119,6 +122,7 @@ export function TickerTool() {
       subtitle="Continuous right-to-left news crawl for broadcasts and streams"
       controls={
         <>
+          {move.controls}
           <Section title="Headlines">
             <Field label="Headlines (one per line)"><textarea className={inputCls} rows={6} value={text} onChange={(e) => setText(e.target.value)} aria-label="Headlines" /></Field>
             <Field label="Label"><TextIn value={label} onChange={setLabel} aria-label="Ticker label" /></Field>
@@ -149,7 +153,7 @@ export function TickerTool() {
       }
       preview={
         <>
-          <CanvasStage canvasRef={canvasRef} ratio={W / H} checker={mode === "transparent"} />
+          <CanvasStage {...(ex.state.status === "working" ? {} : move.stage)} canvasRef={canvasRef} ratio={W / H} checker={mode === "transparent"} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setPlaying(!playing)}>{playing ? <Pause className="size-4" /> : <Play className="size-4" />} {playing ? "Pause" : "Play"}</Button>
             <Button onClick={exportVideo} disabled={ex.state.status === "working" || !headlines.length}><Film className="size-4" /> Export video ({duration}s)</Button>

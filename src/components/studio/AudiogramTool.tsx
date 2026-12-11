@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Film, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,7 @@ const FMT: Record<Fmt, [number, number, string]> = {
 type Wave = "bars" | "line" | "circle";
 
 export function AudiogramTool() {
+  const move = useMoveControls();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { logo, fontsTick } = useBrandReady();
   const [audio, setAudio] = useState<File | null>(null);
@@ -44,13 +47,26 @@ export function AudiogramTool() {
   const segLen = segmentLength(pa.duration, start, length);
   useEffect(() => { setStart(0); setLength(null); }, [audioUrl]);
 
-  const stateRef = useRef({ title, artist, caption, wave, waveColor, bg, coverImg, logo, W, H, segLen, look, announcement, badge, rpm });
-  stateRef.current = { title, artist, caption, wave, waveColor, bg, coverImg, logo, W, H, segLen, look, announcement, badge, rpm };
+  const stateRef = useRef({ moves: move.positions, title, artist, caption, wave, waveColor, bg, coverImg, logo, W, H, segLen, look, announcement, badge, rpm });
+  stateRef.current = { moves: move.positions, title, artist, caption, wave, waveColor, bg, coverImg, logo, W, H, segLen, look, announcement, badge, rpm };
+
+  const layers = useRef(new Map<string, { state: typeof stateRef.current; canvas: HTMLCanvasElement }>());
+  function cachedLayer(ctx: CanvasRenderingContext2D, key: string, paint: (ctx: CanvasRenderingContext2D) => void) {
+    let entry = layers.current.get(key);
+    if (!entry || entry.state !== stateRef.current || entry.canvas.width !== ctx.canvas.width || entry.canvas.height !== ctx.canvas.height) {
+      const canvas = document.createElement("canvas"); canvas.width = ctx.canvas.width; canvas.height = ctx.canvas.height;
+      const c = canvas.getContext("2d")!; c.scale(canvas.width / W, canvas.height / H); paint(c);
+      entry = { state: stateRef.current, canvas }; layers.current.set(key, entry);
+    }
+    ctx.drawImage(entry.canvas, 0, 0, W, H);
+  }
+  useEffect(() => () => { layers.current.clear(); }, []);
 
   function drawVinyl(ctx: CanvasRenderingContext2D, t: number, an: AnalyserNode | null) {
     const s = stateRef.current, { W, H } = s;
     const u = Math.min(W, H) / 720, wide = W > H;
     ctx.save(); ctx.textBaseline = "middle";
+    cachedLayer(ctx, "vinyl-background", ctx => {
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, s.bg); g.addColorStop(1, BRAND.navyDeep); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     if (s.coverImg) {
@@ -61,12 +77,16 @@ export function AudiogramTool() {
     glow.addColorStop(0, `${s.waveColor}33`); glow.addColorStop(1, "transparent"); ctx.fillStyle = glow; ctx.fillRect(0,0,W,H);
     const topBand = ctx.createLinearGradient(0,0,W,0); topBand.addColorStop(0,s.waveColor); topBand.addColorStop(1,"#ffb44a");
     ctx.fillStyle = topBand; ctx.fillRect(0, 0, W, 5*u);
+    ctx.save(); applyPosition(ctx, s.moves.text, W, H);
     ctx.font = `900 ${Math.min(34*u, W/Math.max(12,s.announcement.length)*1.5)}px ${FONT}`;
     ctx.textAlign = "left"; ctx.lineWidth = 2.5*u; ctx.strokeStyle = BRAND.white; ctx.fillStyle = BRAND.navyDeep;
     ctx.strokeText(s.announcement.toUpperCase(), W*.06, H*.105, W*.77); ctx.fillText(s.announcement.toUpperCase(), W*.06,H*.105,W*.77);
-    if (s.logo) ctx.drawImage(s.logo,W-78*u,20*u,56*u,56*u);
+    ctx.restore();
+    if (s.logo) positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!,W-78*u,20*u,56*u,56*u));
+    });
     const cs = wide ? Math.min(W*.31,H*.52) : W*.48;
     const cx = W*.07, cy = wide ? H*.27 : H*.22;
+    ctx.save(); applyPosition(ctx, s.moves.image, W, H);
     const r = cs*.49, dx = cx + cs*.97, dy = cy+cs*.5;
     // Record spins behind the fixed album sleeve; only the center label rotates.
     ctx.save(); ctx.translate(dx,dy); ctx.rotate(t*s.rpm*Math.PI*2/60);
@@ -87,6 +107,9 @@ export function AudiogramTool() {
     ctx.fillStyle=BRAND.navy; ctx.fillRect(cx,cy,cs,cs); ctx.restore();
     if (art) drawImageBox(ctx,art,art.naturalWidth,art.naturalHeight,cx,cy,cs,cs);
     ctx.strokeStyle="rgba(255,255,255,0.4)"; ctx.lineWidth=u; ctx.strokeRect(cx,cy,cs,cs);
+    ctx.restore();
+    cachedLayer(ctx, "vinyl-copy", ctx => {
+    applyPosition(ctx, s.moves.text, W, H);
     const tx=wide ? cx+cs*1.65 : W*.07, tw=wide ? W-tx-W*.06 : W*.86;
     let ty=wide ? cy+16*u : cy+cs+H*.055;
     ctx.textAlign="left";
@@ -98,6 +121,7 @@ export function AudiogramTool() {
     for (const line of wrapLines(ctx,s.title,tw).slice(0,2)) { ctx.fillText(line,tx,ty,tw); ty+=46*u; }
     ctx.font=`700 ${22*u}px ${FONT}`; ctx.fillStyle=s.waveColor; ctx.fillText(s.artist,tx,ty+4*u,tw);
     ctx.font=`500 ${16*u}px ${FONT}`; ctx.fillStyle="rgba(255,255,255,0.7)"; ctx.fillText(s.caption,tx,ty+38*u,tw);
+    });
     const wx=W*.06, ww=W*.88, wy=H*.80, wh=H*.11;
     const freq=frequencyRef.current, time=timeDomainRef.current;
     freq.fill(0); time.fill(128); if(an) { an.getByteFrequencyData(freq); an.getByteTimeDomainData(time); }
@@ -129,6 +153,11 @@ export function AudiogramTool() {
     if (s.look === "vinyl") { drawVinyl(ctx, t, an); return; }
     const { W, H } = s;
     const u = Math.min(W, H) / 1080;
+    const landscape = W > H, cs = (landscape ? 440 : 560) * u, cx = landscape ? 90 * u : (W - cs) / 2, cy = landscape ? (H - cs) / 2 : 150 * u;
+    const tx = landscape ? cx + cs + 70 * u : W / 2, maxW = landscape ? W - tx - 70 * u : W - 140 * u;
+    ctx.font = `900 ${72 * u}px ${FONT}`;
+    const ty = (landscape ? cy + 20 * u : cy + cs + 60 * u) + wrapLines(ctx, s.title, maxW).slice(0, 2).length * 80 * u + 64 * u;
+    cachedLayer(ctx, "classic-static", ctx => {
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, s.bg); g.addColorStop(1, BRAND.navyDeep);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -137,6 +166,7 @@ export function AudiogramTool() {
     const cs = (landscape ? 440 : 560) * u;
     const cx = landscape ? 90 * u : (W - cs) / 2;
     const cy = landscape ? (H - cs) / 2 : 150 * u;
+    ctx.save(); applyPosition(ctx, s.moves.image, W, H);
     // cover
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 40 * u;
@@ -146,6 +176,8 @@ export function AudiogramTool() {
     if (s.coverImg) drawImageBox(ctx, s.coverImg, s.coverImg.naturalWidth, s.coverImg.naturalHeight, cx, cy, cs, cs);
     else if (s.logo) ctx.drawImage(s.logo, cx + cs * 0.06, cy + cs * 0.06, cs * 0.88, cs * 0.88);
     ctx.restore();
+    ctx.restore();
+    ctx.save(); applyPosition(ctx, s.moves.text, W, H);
     // text
     const tx = landscape ? cx + cs + 70 * u : W / 2;
     const maxW = landscape ? W - tx - 70 * u : W - 140 * u;
@@ -155,6 +187,8 @@ export function AudiogramTool() {
     for (const l of wrapLines(ctx, s.title, maxW).slice(0, 2)) { ctx.fillText(l, tx, ty); ty += 80 * u; }
     ctx.font = `italic 800 ${42 * u}px ${FONT}`; ctx.fillStyle = s.waveColor;
     ctx.fillText(s.artist, tx, ty + 4 * u); ty += 64 * u;
+    ctx.restore();
+    });
     // waveform
     const wx = landscape ? tx : 90 * u;
     const ww = landscape ? maxW : W - 180 * u;
@@ -201,8 +235,8 @@ export function AudiogramTool() {
     // caption + brand
     ctx.textAlign = landscape ? "left" : "center";
     ctx.font = `600 ${30 * u}px ${FONT}`; ctx.fillStyle = BRAND.white;
-    ctx.fillText(s.caption, landscape ? tx : W / 2, py + 70 * u);
-    if (s.logo) ctx.drawImage(s.logo, W - 130 * u, H - 130 * u, 100 * u, 100 * u);
+    positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.caption, landscape ? tx : W / 2, py + 70 * u));
+    if (s.logo) positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, W - 130 * u, H - 130 * u, 100 * u, 100 * u));
     ctx.textAlign = "left"; ctx.font = `800 ${22 * u}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.75)";
     ctx.fillText(BRAND.name, 36 * u, H - 60 * u);
   }
@@ -211,8 +245,10 @@ export function AudiogramTool() {
     const c = canvasRef.current; if (!c) return;
     const scale = Math.min(1, 960 / Math.max(W, H));
     c.width = Math.round(W * scale); c.height = Math.round(H * scale);
-    let raf = 0;
-    const loop = () => {
+    let raf = 0, lastFrame = 0;
+    const loop = (now: number) => {
+      if (now - lastFrame < 1000 / 30) { raf = requestAnimationFrame(loop); return; }
+      lastFrame = now;
       if (ex.state.status !== "working") { const ctx = c.getContext("2d")!; ctx.setTransform(scale, 0, 0, scale, 0, 0); draw(ctx, pa.time(), pa.playing ? pa.analyserRef.current : null); }
       raf = requestAnimationFrame(loop);
     };
@@ -234,7 +270,7 @@ export function AudiogramTool() {
         draw: (t, an) => draw(c.getContext("2d")!, t, an),
       });
       return { blob: r.blob, filename: `${slug(title)}-audiogram.${r.mime.ext}`, info: `${W}×${H} ${r.mime.label}` };
-      } finally { c.width = 1; c.height = 1; }
+      } finally { c.width = 1; c.height = 1; layers.current.clear(); }
     });
   }
 
@@ -245,6 +281,7 @@ export function AudiogramTool() {
       subtitle="Turn a song into an animated, branded waveform video"
       controls={
         <>
+          {move.controls}
           <Section title="Media">
             <FilePick label="Audio file" accept="audio/*" file={audio} onFile={setAudio} />
             <FilePick label="Cover art (optional)" accept="image/*" file={cover} onFile={setCover} />
@@ -275,7 +312,7 @@ export function AudiogramTool() {
       }
       preview={
         <>
-          <CanvasStage canvasRef={canvasRef} ratio={W / H} />
+          <CanvasStage {...(ex.state.status === "working" ? {} : move.stage)} canvasRef={canvasRef} ratio={W / H} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={pa.toggle} disabled={!audioUrl || !pa.duration || ex.state.status === "working"}>{pa.playing ? <Pause className="size-4" /> : <Play className="size-4" />} {pa.playing ? "Pause" : "Preview"}</Button>
             <Button onClick={exportVideo} disabled={!audioUrl || !pa.duration || ex.state.status === "working"}><Film className="size-4" /> Export video ({fmtTime(segLen)})</Button>

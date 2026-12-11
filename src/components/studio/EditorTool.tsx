@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Film, Pause, Play, Plus, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +18,7 @@ let nextId = 1;
 const newOverlay = (start: number, end: number): Overlay => ({ id: String(nextId++), text: "Your text here", start, end, x: 0.5, y: 0.8, size: 64, color: "#FFFFFF", box: true, anim: "slide" });
 
 export function EditorTool() {
+  const move = useMoveControls();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const musicRef = useRef<HTMLAudioElement>(null);
@@ -72,6 +75,7 @@ export function EditorTool() {
   function applySettings(p: EditorProject) {
     const s = p.settings;
     setTrimS(s.trimS); setTrimE(s.trimE); setAspect(s.aspect); setShort(s.short); setQuality(s.quality); setFps(s.fps);
+    move.setPositions(s.positions ?? { image: { x: 0, y: 0, scale: 1 }, text: { x: 0, y: 0, scale: 1 }, logo: { x: 0, y: 0, scale: 1 } });
     setFit(s.fit); setPanX(s.panX); setPanY(s.panY); setZoom(s.zoom); setBrightness(s.brightness); setContrast(s.contrast); setSaturation(s.saturation);
     setOverlays(s.overlays); setTicker(s.ticker); setShowLogo(s.showLogo); setLogoCorner(s.logoCorner); setLogoSize(s.logoSize); setLogoOpacity(s.logoOpacity);
     setVol(s.vol); setMusicVol(s.musicVol); setMusicOffset(s.musicOffset); setFadeIn(s.fadeIn); setFadeOut(s.fadeOut);
@@ -86,7 +90,7 @@ export function EditorTool() {
   function captureProject() {
     return { source: file && meta ? { name: file.name, size: file.size, duration: meta.d } : relink?.source ?? null,
       music: music ? { name: music.name, size: music.size } : relink?.music ?? null,
-      settings: { trimS, trimE, aspect, short, quality, fps, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, ticker, showLogo, logoCorner, logoSize, logoOpacity, vol, musicVol, musicOffset, fadeIn, fadeOut } };
+      settings: { positions: move.positions, trimS, trimE, aspect, short, quality, fps, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, ticker, showLogo, logoCorner, logoSize, logoOpacity, vol, musicVol, musicOffset, fadeIn, fadeOut } };
   }
   function onMeta() {
     const v = videoRef.current!;
@@ -101,14 +105,15 @@ export function EditorTool() {
     setLoadErr(null);
   }
 
-  const st = useRef({ trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker });
-  st.current = { trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker };
+  const st = useRef({ moves: move.positions, trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker });
+  st.current = { moves: move.positions, trim, W, H, fit, panX, panY, zoom, brightness, contrast, saturation, overlays, showLogo, logoCorner, logoSize, logoOpacity, fadeIn, fadeOut, logo, ticker };
 
   function draw(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, t: number) {
     const s = st.current; const { W, H } = s; const u = Math.min(W, H) / 1080;
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     const filter = `brightness(${s.brightness}%) contrast(${s.contrast}%) saturate(${s.saturation}%)`;
     if (v.readyState >= 2) {
+      ctx.save(); applyPosition(ctx, s.moves.image, W, H);
       if (s.fit === "contain") {
         ctx.filter = `${filter} blur(${Math.round(30 * u)}px)`; ctx.globalAlpha = 0.6;
         drawImageBox(ctx, v, v.videoWidth, v.videoHeight, 0, 0, W, H, "cover");
@@ -117,7 +122,9 @@ export function EditorTool() {
       ctx.filter = filter;
       drawImageBox(ctx, v, v.videoWidth, v.videoHeight, 0, 0, W, H, s.fit, s.panX, s.panY, s.zoom);
       ctx.filter = "none";
+      ctx.restore();
     }
+    ctx.save(); applyPosition(ctx, s.moves.text, W, H);
     for (const o of s.overlays) {
       const a = overlayState(o, t); if (!a || !a.text) continue;
       ctx.save();
@@ -139,12 +146,13 @@ export function EditorTool() {
       });
       ctx.restore();
     }
+    ctx.restore();
     if (s.showLogo && s.logo) {
       const ls = (s.logoSize / 100) * Math.min(W, H);
       const p = cornerPos(s.logoCorner, W, H, ls, 30 * u);
-      ctx.globalAlpha = s.logoOpacity; ctx.drawImage(s.logo, p.x, p.y, ls, ls); ctx.globalAlpha = 1;
+      ctx.globalAlpha = s.logoOpacity; positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, p.x, p.y, ls, ls)); ctx.globalAlpha = 1;
     }
-    drawTicker(ctx, W, H, t, s.ticker);
+    positioned(ctx, s.moves.text, W, H, () => drawTicker(ctx, W, H, t, s.ticker));
     const f = fadeAt(t, s.trim.length, s.fadeIn, s.fadeOut);
     if (f < 1) { ctx.fillStyle = `rgba(0,0,0,${1 - f})`; ctx.fillRect(0, 0, W, H); }
   }
@@ -206,7 +214,7 @@ export function EditorTool() {
       if (musicUrl) sources.push({ el: makeMediaEl("audio", musicUrl), start: musicOffset, gain: musicVol, clock: false, envelope: (t: number) => fadeAt(t, len, fadeIn, fadeOut) });
       try {
       const r = await recordCanvas({
-        canvas: c, duration: len, fps, signal, onProgress: progress, onRecovery: setRecovery, maxBytes: recordingBudget(memoryGB), audio: sources,
+        canvas: c, duration: len, fps, signal, onProgress: progress, onRecovery: setRecovery, maxBytes: Math.floor(recordingBudget(memoryGB) / 3), audio: sources,
         bitrate,
         draw: (t) => draw(c.getContext("2d")!, v, t),
       });
@@ -226,6 +234,7 @@ export function EditorTool() {
       subtitle="Full-length editing · Original-size output · Built-in headline ticker"
       controls={
         <>
+          {move.controls}
           <ProjectLibrary capture={captureProject} restore={restoreProject} />
           <Section title="Media">
             <FilePick label="Video file" accept="video/*" file={file} onFile={setFile} />
@@ -260,7 +269,7 @@ export function EditorTool() {
                 <p className="text-xs text-muted-foreground">Editing creates a new encoded file, not a lossless copy. Frame rate is a target; browser performance may vary. Export runs in real time, with up to three playback recovery attempts.</p>
                 <Field label="Frame rate"><Select label="Frame rate" value={String(fps)} onChange={v => setFps(Number(v) as 24 | 30 | 60)} options={[["24", "24 fps"], ["30", "30 fps"], ["60", "60 fps (more demanding)"]]} /></Field>
                 <p className="text-sm font-semibold">Estimated output: ~{(estimatedBytes / 1024 / 1024).toFixed(1)} MB · {(bitrate / 1e6).toFixed(1)} Mbps</p>
-                <p className="text-xs text-muted-foreground">Estimate includes sound and container overhead; actual size varies. Conservative encoded-output budget: {(recordingBudget(memoryGB) / 1024 / 1024).toFixed(0)} MB. Source size is not capped. For very long clips, compact quality or explicit segments may be necessary.</p>
+                <p className="text-xs text-muted-foreground">Estimate includes sound and container overhead; actual size varies. Conservative encoded-output budget: {(recordingBudget(memoryGB) / 3 / 1024 / 1024).toFixed(0)} MB. Working memory is also reserved for final duration and seek indexes. Source size is not capped. For very long clips, compact quality or explicit segments may be necessary.</p>
                 <Button size="sm" variant="secondary" onClick={safeExport}>Safe export settings</Button>
                 <Field label="Fit"><Select label="Fit" value={fit} onChange={setFit} options={[["cover", "Crop to fill"], ["contain", "Fit (blurred borders)"]]} /></Field>
                 <Range label="Zoom" value={zoom} onChange={setZoom} min={1} max={3} step={0.05} unit="×" />
@@ -330,7 +339,7 @@ export function EditorTool() {
         <>
           <video ref={videoRef} src={url ?? undefined} muted={false} className="pointer-events-none fixed left-0 top-0 size-px opacity-0" playsInline preload="metadata" onLoadedMetadata={onMeta} onError={() => url && setLoadErr("This browser cannot decode this video. A lower export resolution cannot fix an unsupported codec. Convert a copy locally to MP4 (H.264 video + AAC audio), then re-select it; your original remains unchanged.")} onEnded={() => setPlaying(false)} />
           <audio ref={musicRef} src={musicUrl ?? undefined} preload="auto" className="hidden" />
-          {meta ? <CanvasStage canvasRef={canvasRef} ratio={W / H} /> : (
+          {meta ? <CanvasStage {...(ex.state.status === "working" ? {} : move.stage)} canvasRef={canvasRef} ratio={W / H} /> : (
             <div className="flex aspect-video items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted p-6 text-center">
               <canvas ref={canvasRef} className="hidden" />
               <div><Film className="mx-auto mb-2 size-10 text-muted-foreground" /><p className="font-semibold text-foreground">Upload a video to start editing</p><p className="text-sm text-muted-foreground">MP4, WebM or MOV (H.264). Files stay on your device.</p></div>

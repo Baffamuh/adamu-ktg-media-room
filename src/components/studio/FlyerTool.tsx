@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned, type LayerPositions } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,12 +19,12 @@ type Template = "release" | "event" | "promo" | "editorial";
 const TEMPLATES: [Template, string, string][] = [["release", "Music release", "Bold diagonal"], ["event", "Live event", "Framed spotlight"], ["promo", "Promotion", "Statement card"], ["editorial", "Editorial", "Clean split layout"]];
 
 type FlyerOptions = {
-  W: number; H: number; size: Size; template: Template; img: HTMLImageElement | null; logo: HTMLImageElement | null;
+  moves: LayerPositions; W: number; H: number; size: Size; template: Template; img: HTMLImageElement | null; logo: HTMLImageElement | null;
   kicker: string; title: string; subtitle: string; details: string; cta: string; contact: string;
   primary: string; secondary: string; overlay: number;
 };
 function drawFlyer(ctx: CanvasRenderingContext2D, opts: FlyerOptions) {
-  const { W, H, size, template, img, logo, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay } = opts;
+  const { moves, W, H, size, template, img, logo, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay } = opts;
   ctx.save();
     const u = Math.min(W, H) / 1080;
     const pad = 64 * u;
@@ -46,7 +48,7 @@ function drawFlyer(ctx: CanvasRenderingContext2D, opts: FlyerOptions) {
       const photoH = landscape ? H : H * 0.36;
       const photoX = landscape ? W - photoW : 0;
       ctx.fillStyle = secondary; ctx.fillRect(photoX, 0, photoW, photoH);
-      if (img) drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, photoX, 0, photoW, photoH);
+      if (img) { ctx.save(); ctx.beginPath(); ctx.rect(photoX, 0, photoW, photoH); ctx.clip(); positioned(ctx, moves.image, W, H, () => drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, photoX, 0, photoW, photoH)); ctx.restore(); }
       else {
         ctx.save(); ctx.beginPath(); ctx.rect(photoX, 0, photoW, photoH); ctx.clip();
         ctx.fillStyle = primary; ctx.beginPath(); ctx.arc(photoX + photoW * 0.65, photoH * 0.4, photoW * 0.3, 0, Math.PI * 2); ctx.fill();
@@ -61,7 +63,7 @@ function drawFlyer(ctx: CanvasRenderingContext2D, opts: FlyerOptions) {
       maxW = landscape ? W * 0.54 - pad * 2 : maxW;
     } else {
       if (img) {
-        drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, W, H);
+        positioned(ctx, moves.image, W, H, () => drawImageBox(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, W, H));
         const shade = ctx.createLinearGradient(0, 0, 0, H);
         shade.addColorStop(0, `rgba(6,18,58,${overlay * 0.4})`);
         shade.addColorStop(1, `rgba(6,18,58,${Math.min(1, overlay + 0.35)})`);
@@ -115,7 +117,8 @@ function drawFlyer(ctx: CanvasRenderingContext2D, opts: FlyerOptions) {
       }
     }
     const ls = 120 * u;
-    if (logo) ctx.drawImage(logo, W - ls - pad, 35 * u, ls, ls);
+    if (logo) positioned(ctx, moves.logo, W, H, () => ctx.drawImage(logo, W - ls - pad, 35 * u, ls, ls));
+    ctx.save(); applyPosition(ctx, moves.text, W, H);
     // Fit all copy in the available area; long titles shrink instead of overlapping the footer.
     const areaH = footerY - top - 55 * u;
     const blocks = [
@@ -156,6 +159,7 @@ function drawFlyer(ctx: CanvasRenderingContext2D, opts: FlyerOptions) {
     ctx.textAlign = "right"; ctx.font = `800 ${16 * u}px ${FONT}`;
     if (!landscape || template !== "editorial") ctx.fillText(BRAND.name, W - pad, H - 26 * u, maxW);
     ctx.textAlign = "left";
+    ctx.restore();
 
   ctx.restore();
 }
@@ -170,6 +174,7 @@ function TemplatePreview({ opts }: { opts: FlyerOptions }) {
 }
 
 export function FlyerTool() {
+  const move = useMoveControls();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { logo, fontsTick } = useBrandReady();
   const [template, setTemplate] = useState<Template>("release");
@@ -189,12 +194,12 @@ export function FlyerTool() {
 
   const [W, H] = SIZES[size];
 
-  const opts: FlyerOptions = { W, H, size, template, img, logo, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay };
+  const opts: FlyerOptions = { moves: move.positions, W, H, size, template, img, logo, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay };
   useEffect(() => {
     const c = canvasRef.current; if (!c) return;
     c.width = W; c.height = H; drawFlyer(c.getContext("2d")!, opts);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [W, H, size, template, img, logo, fontsTick, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay]);
+  }, [W, H, size, template, img, logo, fontsTick, kicker, title, subtitle, details, cta, contact, primary, secondary, overlay, move.positions]);
 
   function applyTemplate(t: Template) {
     setTemplate(t);
@@ -214,6 +219,7 @@ export function FlyerTool() {
       subtitle="Design flyers for releases, events and promotions"
       controls={
         <>
+          {move.controls}
           <Section title="Layout">
             <div className="grid grid-cols-2 gap-2">{TEMPLATES.map(([key, label, desc]) => <button key={key} type="button" aria-pressed={template === key} onClick={() => applyTemplate(key)} className={`overflow-hidden rounded-xl border p-3 text-left transition ${template === key ? "border-primary bg-accent ring-1 ring-primary" : "border-border bg-background hover:border-primary"}`}>
               <TemplatePreview opts={{ ...opts, template: key }} />
@@ -241,7 +247,7 @@ export function FlyerTool() {
       }
       preview={
         <>
-          <CanvasStage canvasRef={canvasRef} ratio={W / H} />
+          <CanvasStage {...move.stage} canvasRef={canvasRef} ratio={W / H} />
           <div className="flex flex-wrap items-center gap-2">
             <Select label="File type" value={format} onChange={setFormat} options={[["png", "PNG (best quality)"], ["jpeg", "JPG (smaller)"]]} />
             <Button onClick={save}><Download className="size-4" /> Download flyer ({W}×{H})</Button>

@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Download, Film, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,7 @@ type Pos = "bottom-left" | "bottom-center" | "top-left" | "top-right";
 type Res = "1080" | "720";
 
 export function BannerTool() {
+  const move = useMoveControls(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { logo, fontsTick } = useBrandReady();
   const [name, setName] = useState("Adamu KTG");
@@ -30,8 +33,8 @@ export function BannerTool() {
   const ex = useExport();
   const W = res === "1080" ? 1920 : 1280, H = res === "1080" ? 1080 : 720;
 
-  const st = useRef({ name, role, tag, style, pos, primary, secondary, mode, bgColor, duration, showLogo, logo, W, H });
-  st.current = { name, role, tag, style, pos, primary, secondary, mode, bgColor, duration, showLogo, logo, W, H };
+  const st = useRef({ moves: move.positions, name, role, tag, style, pos, primary, secondary, mode, bgColor, duration, showLogo, logo, W, H });
+  st.current = { moves: move.positions, name, role, tag, style, pos, primary, secondary, mode, bgColor, duration, showLogo, logo, W, H };
 
   function draw(ctx: CanvasRenderingContext2D, t: number) {
     const s = st.current; const { W, H } = s; const u = W / 1920;
@@ -56,11 +59,11 @@ export function BannerTool() {
     if (s.style === "bug") {
       const r = 90 * u;
       ctx.fillStyle = s.secondary; ctx.beginPath(); ctx.arc(x + r, y + boxH / 2, r, 0, Math.PI * 2); ctx.fill();
-      if (s.logo) ctx.drawImage(s.logo, x + 8 * u, y + boxH / 2 - r + 8 * u, r * 2 - 16 * u, r * 2 - 16 * u);
+      if (s.logo) positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, x + 8 * u, y + boxH / 2 - r + 8 * u, r * 2 - 16 * u, r * 2 - 16 * u));
       ctx.fillStyle = s.primary; roundRect(ctx, x + r * 2 + 10 * u, y + boxH / 2 - 40 * u, (nameW * 0.6 + 60 * u) * k, 80 * u, 40 * u); ctx.fill();
       ctx.save(); ctx.beginPath(); ctx.rect(x + r * 2 + 10 * u, y, (nameW * 0.6 + 60 * u) * k, boxH); ctx.clip();
       ctx.font = `900 ${40 * u}px ${FONT}`; ctx.fillStyle = BRAND.white; ctx.textBaseline = "middle";
-      ctx.fillText(s.name.toUpperCase(), x + r * 2 + 40 * u, y + boxH / 2); ctx.restore();
+      positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.name.toUpperCase(), x + r * 2 + 40 * u, y + boxH / 2)); ctx.restore();
       ctx.restore(); return;
     }
     const nameH = 100 * u;
@@ -73,17 +76,17 @@ export function BannerTool() {
       ctx.fillRect(x, y, 14 * u, boxH);
     }
     let tx = x + 40 * u;
-    if (logoS && s.logo) { ctx.drawImage(s.logo, x + 20 * u, y + (boxH - logoS) / 2 - (s.style === "strap" ? 4 * u : 0), logoS, logoS); tx += logoS + 10 * u; }
+    if (logoS && s.logo) { positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, x + 20 * u, y + (boxH - logoS) / 2 - (s.style === "strap" ? 4 * u : 0), logoS, logoS)); tx += logoS + 10 * u; }
     ctx.textBaseline = "middle"; ctx.fillStyle = BRAND.white;
-    ctx.font = `900 ${64 * u}px ${FONT}`; ctx.fillText(s.name.toUpperCase(), tx, y + nameH / 2 + 6 * u);
+    ctx.font = `900 ${64 * u}px ${FONT}`; positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.name.toUpperCase(), tx, y + nameH / 2 + 6 * u));
     ctx.font = `600 ${34 * u}px ${FONT}`; ctx.globalAlpha = Math.min(1, k * 1.5) * clamp01((t - 0.4) / 0.4);
-    ctx.fillText(s.role, tx, y + nameH + (boxH - nameH) / 2 - (s.style === "strap" ? 8 * u : 0));
+    positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.role, tx, y + nameH + (boxH - nameH) / 2 - (s.style === "strap" ? 8 * u : 0)));
     if (s.tag) {
       ctx.globalAlpha = k;
       ctx.font = `900 ${30 * u}px ${FONT}`;
       const tw = ctx.measureText(s.tag).width + 40 * u;
       ctx.fillStyle = s.primary; roundRect(ctx, x, y - 60 * u, tw, 50 * u, 8 * u); ctx.fill();
-      ctx.fillStyle = BRAND.white; ctx.fillText(s.tag, x + 20 * u, y - 35 * u);
+      ctx.fillStyle = BRAND.white; positioned(ctx, s.moves.text, W, H, () => ctx.fillText(s.tag, x + 20 * u, y - 35 * u));
     }
     ctx.restore();
   }
@@ -121,6 +124,7 @@ export function BannerTool() {
       subtitle="Animated lower-thirds and overlays for your videos and live streams"
       controls={
         <>
+          {move.controls}
           <Section title="Text">
             <Field label="Name / headline"><TextIn value={name} onChange={setName} aria-label="Name" /></Field>
             <Field label="Title / subline"><TextIn value={role} onChange={setRole} aria-label="Title line" /></Field>
@@ -143,7 +147,7 @@ export function BannerTool() {
       }
       preview={
         <>
-          <CanvasStage canvasRef={canvasRef} ratio={W / H} checker={mode === "transparent"} />
+          <CanvasStage {...(ex.state.status === "working" ? {} : move.stage)} canvasRef={canvasRef} ratio={W / H} checker={mode === "transparent"} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setPlaying(!playing)}>{playing ? <Pause className="size-4" /> : <Play className="size-4" />} {playing ? "Freeze" : "Animate"}</Button>
             <Button onClick={exportVideo} disabled={ex.state.status === "working"}><Film className="size-4" /> Export video</Button>

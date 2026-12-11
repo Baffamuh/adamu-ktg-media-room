@@ -1,3 +1,4 @@
+import { finalizeRecording } from "./finalize";
 import { durationMatches, recordingBudget, recoveryAllowed } from "./export-settings";
 
 /**
@@ -14,10 +15,10 @@ export function pickMime(opts: { alpha?: boolean; audio?: boolean } = {}): MimeC
         { mime: "video/webm;codecs=vp8", ext: "webm", label: "WebM VP8 (alpha)" },
       ]
     : [
+        { mime: "video/mp4;codecs=avc1,mp4a", ext: "mp4", label: "MP4 H.264/AAC" },
         { mime: "video/mp4;codecs=avc1.42E01F,mp4a.40.2", ext: "mp4", label: "MP4 H.264/AAC" },
         { mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4", label: "MP4 H.264/AAC" },
         { mime: "video/mp4", ext: "mp4", label: "MP4" },
-        { mime: "video/webm;codecs=vp9,opus", ext: "webm", label: "WebM VP9/Opus" },
         { mime: "video/webm;codecs=vp8,opus", ext: "webm", label: "WebM VP8/Opus" },
         { mime: "video/webm", ext: "webm", label: "WebM" },
       ];
@@ -92,18 +93,19 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
   const chunks: Blob[] = [];
   let recorderError: Error | null = null;
   let encodedBytes = 0;
-  const maxBytes = o.maxBytes ?? recordingBudget();
+  // Reserve working memory for packet indexing and the finalized container.
+  const maxBytes = o.maxBytes ?? Math.floor(recordingBudget() / 3);
   const clock = sources.find(s => s.clock) ?? null;
   let buffering = false;
   const pauseForBuffer = () => {
-    if (rec?.state !== "recording") return;
+    if (rec?.state !== "recording" || clock?.el.ended) return;
     buffering = true;
     rec.pause();
     for (const s of sources) s.el.pause();
   };
   try {
     if (sources.length) {
-      actx = new AudioContext();
+      actx = new AudioContext({ sampleRate: 48000 });
       await actx.resume();
       const dest = actx.createMediaStreamDestination();
       analyser = actx.createAnalyser();
@@ -171,7 +173,7 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
       };
       void tick();
     });
-    await new Promise(r => setTimeout(r, 120));
+    for (const s of sources) s.el.pause();
     if (rec.state !== "inactive") rec.stop();
     await stopped;
     if (recorderError) throw recorderError;
@@ -186,8 +188,10 @@ export async function recordCanvas(o: RecordOptions): Promise<RecordResult> {
     for (const s of sources) { s.el.removeAttribute("src"); s.el.load(); }
   }
   if (o.signal?.aborted) throw new Error("Export cancelled");
-  const blob = new Blob(chunks, { type: mime.mime.split(";")[0] ?? "video/webm" });
+  let blob = new Blob(chunks, { type: mime.mime.split(";")[0] ?? "video/webm" });
   chunks.length = 0;
+  o.onProgress?.(0.98);
+  blob = await finalizeRecording(blob, o.duration, o.signal, o.onProgress);
   await validateVideo(blob, o.duration);
   o.onProgress?.(1);
   return { blob, mime };
@@ -200,7 +204,7 @@ export async function validateVideo(blob: Blob, expectedDuration?: number): Prom
   const v = document.createElement("video");
   try {
     v.muted = true;
-    v.preload = "metadata";
+    v.preload = "auto";
     v.src = url;
     await waitEvent(v, "loadedmetadata", 10000);
     if (!v.videoWidth || !v.videoHeight) throw new Error("Exported video has no picture track.");
@@ -216,6 +220,8 @@ export async function validateVideo(blob: Blob, expectedDuration?: number): Prom
     const endFrame = waitEvent(v, "seeked", 30000);
     v.currentTime = Math.max(0.01, v.duration - 0.5);
     await endFrame;
+    if (v.readyState < 2) await waitEvent(v, "loadeddata", 10000);
+    if (Math.abs(v.currentTime - Math.max(0.01, v.duration - 0.5)) > 0.3) throw new Error("Exported video could not seek to its final frames.");
     return { width: v.videoWidth, height: v.videoHeight, duration: v.duration };
   } finally {
     v.pause(); v.removeAttribute("src"); v.load();

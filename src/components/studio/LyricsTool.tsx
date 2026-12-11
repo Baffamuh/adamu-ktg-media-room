@@ -1,3 +1,5 @@
+import { useMoveControls } from "./MoveControls";
+import { applyPosition, positioned } from "@/lib/media/position";
 import { useEffect, useRef, useState } from "react";
 import { Film, Hand, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,6 +20,7 @@ type Anim = "fade" | "slide" | "karaoke" | "zoom";
 const SAMPLE = "[00:00.50] Create, produce, inspire\n[00:04.00] Every beat tells our story\n[00:08.00] From Kano to the world\n[00:12.00] This is ADAMU KTG";
 
 export function LyricsTool() {
+  const move = useMoveControls();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { logo, fontsTick } = useBrandReady();
   const [audio, setAudio] = useState<File | null>(null);
@@ -50,17 +53,17 @@ export function LyricsTool() {
 
   useEffect(() => { setLines(parseLyrics(text)); }, [text]);
 
-  const st = useRef({ lines, title, anim, hl, bg, size, bgImg, logo, W, H, start, look, position, darkening });
-  st.current = { lines, title, anim, hl, bg, size, bgImg, logo, W, H, start, look, position, darkening };
+  const st = useRef({ moves: move.positions, lines, title, anim, hl, bg, size, bgImg, logo, W, H, start, look, position, darkening });
+  st.current = { moves: move.positions, lines, title, anim, hl, bg, size, bgImg, logo, W, H, start, look, position, darkening };
 
   function draw(ctx: CanvasRenderingContext2D, rel: number, video: HTMLVideoElement | null = bv.ref.current) {
     const s = st.current; const { W, H } = s; const u = Math.min(W, H) / 720;
     const t = rel + s.start;
     ctx.fillStyle = s.look === "cinematic" ? BRAND.navyDeep : s.bg; ctx.fillRect(0, 0, W, H);
     if (video && video.readyState >= 2) {
-      drawImageBox(ctx, video, video.videoWidth, video.videoHeight, 0, 0, W, H);
+      positioned(ctx, s.moves.image, W, H, () => drawImageBox(ctx, video, video.videoWidth, video.videoHeight, 0, 0, W, H));
       ctx.fillStyle = `rgba(0,0,0,${s.darkening})`; ctx.fillRect(0, 0, W, H);
-    } else if (s.bgImg) { drawImageBox(ctx, s.bgImg, s.bgImg.naturalWidth, s.bgImg.naturalHeight, 0, 0, W, H); ctx.fillStyle = `rgba(0,0,0,${s.darkening})`; ctx.fillRect(0, 0, W, H); }
+    } else if (s.bgImg) { positioned(ctx, s.moves.image, W, H, () => drawImageBox(ctx, s.bgImg!, s.bgImg!.naturalWidth, s.bgImg!.naturalHeight, 0, 0, W, H)); ctx.fillStyle = `rgba(0,0,0,${s.darkening})`; ctx.fillRect(0, 0, W, H); }
     else if (s.look === "cinematic") {
       drawHeartGlow(ctx, W, H, s.hl, t);
       const shade = ctx.createLinearGradient(0, H * 0.35, 0, H);
@@ -74,7 +77,8 @@ export function LyricsTool() {
       ctx.globalAlpha = 1;
     }
     ctx.fillStyle = s.hl; ctx.fillRect(0, H - 8 * u, W, 8 * u);
-    if (s.logo) ctx.drawImage(s.logo, 24 * u, 24 * u, 80 * u, 80 * u);
+    if (s.logo) positioned(ctx, s.moves.logo, W, H, () => ctx.drawImage(s.logo!, 24 * u, 24 * u, 80 * u, 80 * u));
+    ctx.save(); applyPosition(ctx, s.moves.text, W, H);
     ctx.font = `800 ${20 * u}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
     ctx.fillText(s.title, W - 30 * u, 64 * u, W - 150 * u);
 
@@ -121,6 +125,7 @@ export function LyricsTool() {
       ctx.font = `700 ${fs * 0.5}px ${FONT}`; ctx.fillStyle = "rgba(255,255,255,0.45)";
       ctx.fillText(nxt.text, W / 2, H - 90 * u);
     }
+    ctx.restore();
   }
 
   useEffect(() => {
@@ -183,6 +188,7 @@ export function LyricsTool() {
       subtitle="Synchronized, animated lyrics over your song"
       controls={
         <>
+          {move.controls}
           <Section title="Media">
             <FilePick label="Audio file" accept="audio/*" file={audio} onFile={setAudio} />
             <FilePick label="Background image (optional)" accept="image/*" file={bgFile} onFile={f => { setBgFile(f); if (f) setVideoFile(null); }} />
@@ -228,7 +234,7 @@ export function LyricsTool() {
       }
       preview={
         <>
-          <CanvasStage canvasRef={canvasRef} ratio={W / H} />
+          <CanvasStage {...(ex.state.status === "working" ? {} : move.stage)} canvasRef={canvasRef} ratio={W / H} />
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={pa.toggle} disabled={!audioUrl || !pa.duration || ex.state.status === "working"}>{pa.playing ? <Pause className="size-4" /> : <Play className="size-4" />} {pa.playing ? "Pause" : "Preview"}</Button>
             <Button onClick={exportVideo} disabled={!audioUrl || !pa.duration || ex.state.status === "working" || tapIdx != null || !!bv.error || (!!videoUrl && !bv.duration)}><Film className="size-4" /> Export video ({fmtTime(segLen)})</Button>
